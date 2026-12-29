@@ -1,0 +1,557 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { fade, fly, slide } from 'svelte/transition';
+  import { Room, type View } from './lib/scene';
+  import { studio } from './lib/state.svelte';
+  import Choice from './ui/Choice.svelte';
+  import icon from '../../branding/icon.svg?inline';
+  import Icon, { type IconName } from './ui/Icon.svelte';
+  import LampTab from './ui/LampTab.svelte';
+  import PictureTab from './ui/PictureTab.svelte';
+  import Placer from './ui/Placer.svelte';
+  import PrintTab from './ui/PrintTab.svelte';
+
+  type Tab = 'picture' | 'lamp' | 'print';
+
+  let canvas: HTMLCanvasElement;
+  let panel: HTMLElement;
+  let room = $state.raw<Room>();
+  let noGraphics = $state(false);
+  let tick = $state(0);
+  let tab = $state<Tab>('picture');
+  let view = $state<View>('room');
+  let on = $state(true);
+  let dark = $state(localStorage.getItem('shadowgrove-theme') !== 'light');
+  let dropping = $state(false);
+  let showBridges = $state(false);
+  let ready = $state(false);
+
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ms = (v: number) => (calm ? 0 : v);
+  const report = $derived(studio.shade?.report);
+
+  interface Check {
+    id: string;
+    level: 'good' | 'info' | 'warn';
+    icon: IconName;
+    text: string;
+    act?: { label: string; go: () => void };
+  }
+
+  const checks = $derived.by((): Check[] => {
+    if (!report || !studio.shade) return [];
+    const out: Check[] = [];
+    const parts = [...studio.shade.parts, ...(studio.base?.parts ?? [])];
+    const pct = (v: number) => `${Math.max(1, Math.round(v * 100))} %`;
+    if (report.loose > 0)
+      out.push({
+        id: 'loose',
+        level: 'warn',
+        icon: 'alert',
+        text: report.loose === 1 ? '1 bit is loose and would fall off.' : `${report.loose} bits are loose and would fall off.`,
+        act: {
+          label: 'Add bridges',
+          go: () => {
+            studio.spec.bridges = true;
+            studio.changed();
+          },
+        },
+      });
+    const big = parts.find((p) => p.group !== 'loose' && !p.fits);
+    if (big) out.push({ id: 'big', level: 'warn', icon: 'alert', text: `${big.name} is larger than your printer's bed.` });
+    if (parts.some((p) => p.group !== 'loose' && !p.closed))
+      out.push({ id: 'open', level: 'warn', icon: 'alert', text: 'A part has a hole in its surface. Change the thinnest line a little.' });
+    if (report.out_of_reach > 0.01)
+      out.push({
+        id: 'reach',
+        level: 'warn',
+        icon: 'fit',
+        text: `${pct(report.out_of_reach)} of the picture is further out than the lamp can show.`,
+        act: { label: 'Fit to lamp', go: fit },
+      });
+    if (report.behind_base > 0.45)
+      out.push({ id: 'behind', level: 'info', icon: 'alert', text: `The lamp itself covers ${pct(report.behind_base)} of the picture. Make it larger or move it.` });
+    if (report.bridges.length > 0)
+      out.push({
+        id: 'bridges',
+        level: 'info',
+        icon: 'bridge',
+        text: report.bridges.length === 1 ? '1 loose bit is held by a bridge.' : `${report.bridges.length} loose bits are held by bridges.`,
+        act: { label: showBridges ? 'Hide them' : 'Show them', go: () => (showBridges = !showBridges) },
+      });
+    for (const n of studio.base?.notes ?? []) out.push({ id: n, level: 'info', icon: 'alert', text: n });
+    if (!out.some((c) => c.level === 'warn')) out.unshift({ id: 'good', level: 'good', icon: 'check', text: 'Ready to print: every piece holds together.' });
+    return out;
+  });
+
+  /** As large as the lamp can show it, round its middle. */
+  function fit() {
+    const p = studio.spec.placement;
+    if (!report || !studio.ink) return;
+    const radius = (l: [number, number][], pick: (...v: number[]) => number) => pick(...l.map(([x, y]) => Math.hypot(x, y)));
+    const far = radius(report.reach, Math.min);
+    if (p.layout === 'ring') {
+      const near = studio.spec.mode === 'ceiling' ? 0 : radius(report.dead_zone, Math.max);
+      p.ring_height = Math.round((far - near) * (studio.spec.mode === 'ceiling' ? 0.7 : 0.96));
+    } else {
+      p.x = p.y = 0;
+      p.width = Math.floor((2 * far * 0.97) / Math.max(1, studio.ink.h / studio.ink.w));
+    }
+    studio.changed();
+  }
+
+  function press() {
+    on = !on;
+    room?.setOn(on);
+  }
+
+  function show(v: View) {
+    view = v;
+    room?.setView(v);
+  }
+
+  function pick(t: Tab) {
+    // The print tab is about the parts, the others about the light.
+    if (t === 'print' && tab !== 'print') show('parts');
+    else if (t !== 'print' && view === 'parts') show('room');
+    tab = t;
+  }
+
+  $effect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    localStorage.setItem('shadowgrove-theme', dark ? 'dark' : 'light');
+    room?.setDark(dark);
+  });
+  const bridgeLines = $derived.by(() => {
+    void tick;
+    return room && report && showBridges && view !== 'parts' ? report.bridges.flatMap((b) => room!.bridgeLines(b)) : [];
+  });
+
+  function keys(e: KeyboardEvent) {
+    const typing = e.target instanceof HTMLInputElement && e.target.type === 'text';
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) {
+      e.preventDefault();
+      void (e.shiftKey ? studio.redo() : studio.undo());
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !typing) {
+      e.preventDefault();
+      void studio.redo();
+    }
+  }
+
+  let openProject: HTMLInputElement;
+
+  onMount(() => {
+    try {
+      room = new Room(canvas);
+    } catch {
+      noGraphics = true;
+    }
+    const r = room;
+    if (r) {
+      r.onframe = () => tick++;
+      r.onswitch = press;
+      studio.onbuilt = (kind, built, fine) => {
+        r.setBuilt(kind, built, fine);
+        if (kind === 'shade') ready = true;
+      };
+    }
+    void studio.start();
+    const size = () => {
+      const p = panel.getBoundingClientRect();
+      const below = innerWidth < 820;
+      r?.resize(below ? 0 : p.right, below ? innerHeight - p.top : 0);
+    };
+    const watch = new ResizeObserver(size);
+    watch.observe(document.body);
+    watch.observe(panel);
+    return () => {
+      watch.disconnect();
+      r?.dispose();
+    };
+  });
+</script>
+
+<!-- Here and not in index.html, so that the icon stays inside the one file. -->
+<svelte:head><link rel="icon" type="image/svg+xml" href={icon} /></svelte:head>
+
+<svelte:window
+  onkeydown={keys}
+  ondragover={(e) => {
+    e.preventDefault();
+    dropping = true;
+  }}
+  ondragleave={(e) => {
+    if (!e.relatedTarget) dropping = false;
+  }}
+  ondrop={(e) => {
+    e.preventDefault();
+    dropping = false;
+    if (e.dataTransfer?.files[0]) void studio.open(e.dataTransfer.files[0]);
+  }}
+/>
+
+<main>
+  <div class="stage">
+    <canvas bind:this={canvas} aria-label="The lamp and its shadow. Drag to look round, scroll to come closer."></canvas>
+    {#if room && ready && tab === 'picture' && view !== 'parts' && on}<Placer {room} {tick} />{/if}
+    {#if bridgeLines.length}
+      <svg class="bridges" aria-hidden="true" transition:fade={{ duration: ms(160) }}>
+        {#each bridgeLines as [a, b], i (i)}<line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />{/each}
+      </svg>
+    {/if}
+    {#if !ready && !noGraphics}
+      <p class="wait" transition:fade={{ duration: ms(300) }}><img src={icon} width="104" height="104" alt="" />Lighting the lamp…</p>
+    {/if}
+    {#if noGraphics}
+      <p class="wait">Your browser cannot show 3D graphics here. The lamp is still worked out and can be downloaded.</p>
+    {/if}
+  </div>
+
+  <aside bind:this={panel} aria-label="Settings">
+    <header>
+      <h1>
+        <img class={{ on }} src={icon} width="36" height="36" alt="" />
+        Shadowgrove
+      </h1>
+      <div class="tools">
+        <button class="tool" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!studio.past.length} onclick={studio.undo}><Icon name="undo" /></button>
+        <button class="tool" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!studio.future.length} onclick={studio.redo}><Icon name="redo" /></button>
+        <button class="tool" title="Open a project" aria-label="Open a project" onclick={() => openProject.click()}><Icon name="folder" /></button>
+        <button class="tool" title="Save the project" aria-label="Save the project" onclick={() => studio.saveProject()}><Icon name="save" /></button>
+        <input
+          bind:this={openProject}
+          type="file"
+          accept=".json"
+          hidden
+          onchange={(e) => {
+            const f = e.currentTarget.files?.[0];
+            if (f) void studio.open(f);
+            e.currentTarget.value = '';
+          }}
+        />
+      </div>
+    </header>
+    <Choice
+      label="Step"
+      hidden
+      value={tab}
+      options={[
+        { value: 'picture', label: 'Picture' },
+        { value: 'lamp', label: 'Lamp' },
+        { value: 'print', label: 'Print' },
+      ]}
+      onpick={pick}
+    />
+    <div class="scroll">
+      {#key tab}
+        <div class="tab" in:fly={{ y: ms(12), duration: ms(260) }}>
+          {#if tab === 'picture'}<PictureTab onfit={fit} />{:else if tab === 'lamp'}<LampTab />{:else}<PrintTab />{/if}
+        </div>
+      {/key}
+    </div>
+    <ul class="checks" aria-live="polite" aria-label="Checks">
+      {#if studio.error}
+        <li class="warn" transition:slide={{ duration: ms(200) }}><Icon name="alert" size={18} /><span>{studio.error}</span></li>
+      {/if}
+      {#each checks as c (c.id)}
+        <li class={c.level} transition:slide={{ duration: ms(200) }}>
+          <Icon name={c.icon} size={18} /><span>{c.text}</span>
+          {#if c.act}<button onclick={c.act.go}>{c.act.label}</button>{/if}
+        </li>
+      {/each}
+    </ul>
+    <div class={['work', { busy: studio.busy }]}></div>
+  </aside>
+
+  <nav aria-label="View">
+    <Choice
+      label="View"
+      hidden
+      value={view}
+      options={[
+        { value: 'room', label: 'Room' },
+        { value: 'front', label: studio.spec.mode === 'ceiling' ? 'Below' : 'Front' },
+        { value: 'parts', label: 'Parts' },
+      ]}
+      onpick={show}
+    />
+  </nav>
+
+  <div class="corner">
+    <button class={['tool big lamp', { on }]} aria-pressed={on} title="Switch the lamp on or off" onclick={press}><Icon name="power" size={22} /><span class="sr">Lamp</span></button>
+    <button class="tool big" title={dark ? 'Day' : 'Evening'} aria-label={dark ? 'Change to daylight' : 'Change to evening'} onclick={() => (dark = !dark)}>
+      {#key dark}<span in:fly={{ y: ms(10), duration: ms(240) }}><Icon name={dark ? 'sun' : 'moon'} size={22} /></span>{/key}
+    </button>
+    <button class="tool big" title="Save this view as a picture" aria-label="Save this view as a picture" disabled={!ready} onclick={async () => studio.savePicture((await room?.snapshot()) ?? null)}><Icon name="camera" size={22} /></button>
+  </div>
+
+  {#if studio.message}
+    <p class="toast" role="status" transition:fly={{ y: ms(16), duration: ms(260) }}>{studio.message}</p>
+  {/if}
+  {#if dropping}
+    <div class="dropping" transition:fade={{ duration: ms(140) }}><p>Drop your picture</p></div>
+  {/if}
+</main>
+
+<style>
+  main,
+  .stage {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+  .bridges {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .bridges line {
+    stroke: #ff7a4d;
+    stroke-width: 4;
+    stroke-linecap: round;
+  }
+  aside {
+    position: absolute;
+    inset: 14px auto 14px 14px;
+    width: 372px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px 16px 0;
+    background: var(--panel);
+    border-radius: 20px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  aside > header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  h1 {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  h1 img {
+    filter: brightness(0.55) saturate(0.6);
+    transition: filter 500ms;
+  }
+  h1 img.on {
+    filter: none;
+  }
+  .tools {
+    display: flex;
+  }
+  .tool {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 36px;
+    border-radius: 10px;
+    color: var(--soft);
+    transition: background var(--quick), color var(--quick), transform var(--quick);
+  }
+  .tool:hover:not(:disabled) {
+    background: var(--raised);
+    color: var(--text);
+  }
+  .tool:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+    margin: 0 -16px;
+    padding: 2px 16px 18px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+  .tab {
+    display: grid;
+    gap: 22px;
+  }
+  .checks {
+    list-style: none;
+    margin: 0 -16px;
+    padding: 6px 16px 10px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+  }
+  .checks li {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 32px;
+    color: var(--soft);
+  }
+  .checks span {
+    text-wrap: pretty;
+  }
+  .checks .good :global(svg) {
+    color: var(--good);
+  }
+  .checks .warn {
+    color: var(--warn);
+  }
+  .checks button {
+    margin-left: auto;
+    padding: 5px 9px;
+    border-radius: 8px;
+    white-space: nowrap;
+    font-weight: 600;
+    color: var(--key);
+    transition: background var(--quick);
+  }
+  .checks button:hover {
+    background: var(--raised);
+  }
+  .work {
+    position: absolute;
+    inset: auto 0 0;
+    height: 2px;
+    background: var(--lamp);
+    transform-origin: left;
+    opacity: 0;
+    transition: opacity 300ms 120ms;
+  }
+  .work.busy {
+    opacity: 1;
+    animation: work 900ms ease-in-out infinite;
+  }
+  @keyframes work {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+  nav {
+    position: absolute;
+    top: 14px;
+    left: calc(50% + 193px);
+    width: 270px;
+    translate: -50%;
+    border-radius: 14px;
+    background: var(--panel);
+    padding: 3px;
+    box-shadow: var(--shadow);
+  }
+  nav :global(.track) {
+    background: none;
+  }
+  .corner {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    display: flex;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  .big {
+    width: 42px;
+    height: 40px;
+  }
+  .lamp.on {
+    color: var(--lamp);
+  }
+  .toast {
+    position: absolute;
+    bottom: 26px;
+    left: calc(50% + 193px);
+    translate: -50%;
+    max-width: min(90vw, 460px);
+    padding: 11px 18px;
+    border-radius: 12px;
+    background: var(--text);
+    color: var(--ground);
+    font-weight: 550;
+    box-shadow: var(--shadow);
+  }
+  .wait {
+    position: absolute;
+    top: 50%;
+    left: calc(50% + 193px);
+    translate: -50% -50%;
+    display: grid;
+    justify-items: center;
+    gap: 14px;
+    max-width: 320px;
+    text-align: center;
+    color: var(--soft);
+  }
+  .wait img {
+    animation: glow 1.2s ease-in-out infinite alternate;
+  }
+  @keyframes glow {
+    from {
+      filter: brightness(0.45) saturate(0.6);
+    }
+  }
+  .dropping {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: color-mix(in oklab, var(--ground), transparent 25%);
+    pointer-events: none;
+  }
+  .dropping p {
+    padding: 26px 44px;
+    border: 2px dashed var(--key);
+    border-radius: 20px;
+    background: var(--panel);
+    font-size: 20px;
+    font-weight: 620;
+  }
+  @media (max-width: 819px) {
+    aside {
+      inset: 46% 0 0;
+      width: auto;
+      gap: 10px;
+      border-radius: 20px 20px 0 0;
+    }
+    nav {
+      left: 10px;
+      top: 10px;
+      width: 216px;
+      translate: none;
+    }
+    .corner {
+      top: 10px;
+      right: 10px;
+    }
+    .big {
+      width: 38px;
+    }
+    .checks {
+      flex: none;
+      max-height: 80px;
+      overflow-y: auto;
+    }
+    .toast,
+    .wait {
+      left: 50%;
+    }
+    .wait {
+      top: 27%;
+    }
+  }
+</style>

@@ -1,0 +1,25 @@
+{
+  "name": "shadowgrove",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "engine": "cd .. && cargo build --profile quick -p shadowgrove-web --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/quick/shadowgrove_web.wasm app/src/lib/engine.wasm",
+    "engine:release": "cd .. && cargo build --release -p shadowgrove-web --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/release/shadowgrove_web.wasm app/src/lib/engine.wasm",
+    "dev": "vite",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "build": "npm run engine:release && vite build"
+  },
+  "devDependencies": {
+    "@fontsource-variable/red-hat-display": "^6.0.0",
+    "@fontsource-variable/red-hat-text": "^6.0.0",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/three": "^0.188.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "three": "^0.188.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "shadowgrove-core"
+description = "Shadow lamps: projects a picture onto a lamp shade and makes printable parts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Pure-Rust port of Manifold, the kernel Boxgrove and Bingrove use, pinned like there.
+manifold-rust = "=0.19.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Later 9.x always pull in a random source, which a plain browser module cannot import.
+zip = { version = "=9.0.5", default-features = false, features = ["deflate"] }

@@ -1,0 +1,207 @@
+<script lang="ts">
+  import { flip } from 'svelte/animate';
+  import { studio } from '../lib/state.svelte';
+  import type { Part } from '../lib/types';
+  import Choice from './Choice.svelte';
+  import Icon from './Icon.svelte';
+  import Slider from './Slider.svelte';
+  import Toggle from './Toggle.svelte';
+
+  const s = $derived(studio.spec);
+  const change = (live: boolean) => studio.changed(live);
+  const shade = $derived((studio.shade?.parts ?? []).filter((p) => p.group !== 'loose'));
+  const base = $derived(studio.base?.parts ?? []);
+  const grams = (l: Part[]) => Math.round(l.reduce((a, p) => a + p.grams, 0));
+  const loose = $derived(studio.shade?.report?.loose ?? 0);
+  let getting = $state('');
+
+  async function get(name: string) {
+    getting = name;
+    await studio.download(name);
+    getting = '';
+  }
+  function set(f: () => void) {
+    f();
+    studio.changed();
+  }
+</script>
+
+{#snippet list(title: string, parts: Part[], what: string)}
+  <section>
+    <header>
+      <h3>{title}</h3>
+      <span class="note">up to {grams(parts)} g</span>
+      <button class="button small" disabled={!!getting || !parts.length} onclick={() => get(what)}><Icon name="down" size={16} /> 3MF</button>
+    </header>
+    <ul>
+      {#each parts as p (p.file)}
+        <li animate:flip={{ duration: 220 }}>
+          <span class="name">{p.name}</span>
+          <span class={['size', { bad: !p.fits }]}>
+            {p.size.map((v) => v.toFixed(0)).join(' × ')} mm
+          </span>
+          <button class="icon" aria-label="Save {p.name} as STL" title="Save as STL" disabled={!!getting} onclick={() => get(p.file)}>
+            <Icon name="down" size={18} />
+          </button>
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/snippet}
+
+<div class="all">
+  <button class="button main" disabled={!!getting || loose > 0} onclick={() => get('bundle')}>
+    <Icon name="down" />
+    {getting === 'bundle' ? 'Packing…' : 'Download the whole lamp'}
+  </button>
+  <p class="note">
+    {loose > 0
+      ? 'Some bits of the shade would fall off. Turn bridges on first.'
+      : 'A ZIP with 3MF and STL files, a shopping list, wiring and assembly steps.'}
+  </p>
+</div>
+
+{@render list('Shade', shade, 'shade')}
+{@render list('Base', base, 'base')}
+
+<section>
+  <h3>Bridges and thin lines</h3>
+  <Toggle label="Add bridges to loose bits" checked={s.bridges} onpick={(v) => set(() => (s.bridges = v))} />
+  <Slider label="Width of a bridge" unit=" mm" step={0.1} min={0.4} max={3} bind:value={s.bridge_width} onchange={change} />
+  <Slider label="Thinnest line" unit=" mm" step={0.1} min={0.4} max={2} bind:value={s.min_width} onchange={change} hint="Anything thinner in the picture is made this wide. Twice the nozzle is a good start." />
+</section>
+
+<section>
+  <header>
+    <h3>Test print</h3>
+    <button class="button small" disabled={!!getting} onclick={() => get('test')}><Icon name="down" size={16} /> STL</button>
+  </header>
+  <p class="note">A small plate that shows what your printer needs. Then pick what fitted:</p>
+  <Choice
+    label="Holes with this many dots fit"
+    value={s.clearance}
+    options={[
+      { value: 0, label: '1' },
+      { value: 0.1, label: '2' },
+      { value: 0.2, label: '3' },
+      { value: 0.3, label: '4' },
+    ]}
+    onpick={(v) => set(() => (s.clearance = v))}
+  />
+  <Choice
+    label="Narrowest bar that came out clean, mm"
+    value={s.bridge_width}
+    options={[0.4, 0.6, 0.8, 1, 1.4].map((v) => ({ value: v, label: `${v}` }))}
+    onpick={(v) => set(() => (s.bridge_width = v))}
+  />
+</section>
+
+<section>
+  <h3>Printer</h3>
+  <div class="bed">
+    {#each ['Width', 'Depth', 'Height'] as name, i (name)}
+      <label>
+        {name}
+        <input
+          type="number"
+          min="80"
+          max="1000"
+          value={s.bed[i]}
+          onchange={(e) => {
+            const v = e.currentTarget.valueAsNumber;
+            if (Number.isFinite(v)) set(() => (s.bed[i] = Math.min(Math.max(v, 80), 1000)));
+            e.currentTarget.value = String(s.bed[i]);
+          }}
+        />
+      </label>
+    {/each}
+    <span class="note">mm</span>
+  </div>
+</section>
+
+<style>
+  section,
+  .all {
+    display: grid;
+    gap: 8px;
+  }
+  .all .button {
+    min-height: 46px;
+    font-size: 15px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  header .button {
+    margin-left: auto;
+  }
+  h3 {
+    font-size: 16px;
+    font-weight: 620;
+  }
+  .small {
+    min-height: 32px;
+    font-size: 13px;
+    padding: 0 10px;
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+    border-top: 1px solid var(--line);
+  }
+  .size {
+    margin-left: auto;
+    color: var(--soft);
+    font-variant-numeric: tabular-nums;
+  }
+  .bad {
+    color: var(--warn);
+    font-weight: 600;
+  }
+  .icon {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    color: var(--soft);
+    transition: background var(--quick), color var(--quick);
+  }
+  .icon:hover:not(:disabled) {
+    background: var(--raised);
+    color: var(--text);
+  }
+  .bed {
+    display: flex;
+    align-items: end;
+    gap: 10px;
+  }
+  .bed label {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--soft);
+  }
+  .bed input {
+    width: 100%;
+    height: 38px;
+    margin-top: 4px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--raised);
+    color: var(--text);
+  }
+  .bed .note {
+    padding-bottom: 9px;
+  }
+</style>

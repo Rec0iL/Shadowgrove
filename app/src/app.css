@@ -1,0 +1,129 @@
+:root {
+  /* The icon's colours: teal is what you touch, amber is only ever light. */
+  --ground: #141318;
+  --panel: #1d1c24;
+  --raised: #2a2933;
+  --line: #3f4056;
+  --text: #f3f1f6;
+  --soft: #aeabba;
+  --key: #4ccaa2;
+  --key-lit: #66dcb7;
+  --on-key: #05241b;
+  --lamp: #ffb347;
+  --warn: #ff8f73;
+  --good: #66dcb7;
+  --shadow: 0 18px 50px rgb(0 0 0 / 0.45);
+  /* Two facets, lit from the upper left like the trees. */
+  --facets: linear-gradient(112deg, var(--key-lit) 46%, var(--key) 46.3%);
+  --r: 14px;
+  --quick: 160ms cubic-bezier(0.2, 0.7, 0.3, 1);
+  --slide: 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: dark;
+  font: 400 14px/1.45 'Red Hat Text Variable', system-ui, sans-serif;
+}
+:root[data-theme='light'] {
+  --ground: #e4e4ec;
+  --panel: #fafafd;
+  --raised: #ececf3;
+  --line: #cfcfdc;
+  --text: #211f2a;
+  --soft: #605e70;
+  --key: #0f7560;
+  --key-lit: #15826b;
+  --on-key: #ffffff;
+  --lamp: #b86200;
+  --warn: #b3381b;
+  --good: #0f7560;
+  --shadow: 0 18px 50px rgb(40 38 70 / 0.18);
+  color-scheme: light;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--ground);
+  color: var(--text);
+  overflow: hidden;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1,
+h2,
+h3 {
+  font-family: 'Red Hat Display Variable', system-ui, sans-serif;
+}
+:focus-visible {
+  outline: 2px solid var(--key);
+  outline-offset: 2px;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--raised);
+  font-weight: 550;
+  transition: background var(--quick), transform var(--quick), filter var(--quick);
+}
+.button:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--raised), var(--text) 9%);
+}
+.button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.button.main {
+  background: var(--facets);
+  color: var(--on-key);
+}
+.button.main:hover:not(:disabled) {
+  background: var(--facets);
+  filter: brightness(1.07);
+}
+.note {
+  color: var(--soft);
+  font-size: 13px;
+  text-wrap: pretty;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
