@@ -1,0 +1,704 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { outlines, sizes } from './live';
+import { CLEAR, FOV, LIGHT as GLOW, PRINT, Walls, calm, clearTube, ease, halo } from './scene';
+import type { Built, Kit, Part, Spec, Vec3 } from './types';
+
+/** Where something is at a time (0 to 1) in the step, away from its place in the finished lamp. */
+type Key = [t: number, x: number, y: number, z: number];
+/** A value that changes during the step. */
+type Dial = 'nut' | 'press' | 'bend' | 'leads' | 'plus' | 'middle' | 'minus' | 'glow' | 'night';
+
+interface Scene {
+  /** What is on the bench. */
+  on: string[];
+  /** Later entries for the same thing win. */
+  moves: [who: string[], ...keys: Key[]][];
+  dials?: Partial<Record<Dial, [t: number, v: number][]>>;
+  /** Where the viewer stands, seen from the middle; without it, where the designer shows the result from. */
+  from?: Vec3;
+  seconds: number;
+}
+
+/** How far the halves of a corner's cover come in along their walls, and how far they then go down. */
+const IN = 45;
+const DOWN = 4;
+/** How far the lamp slides down onto its screws. */
+const SLIDE = 8;
+const PLUS = 0xe2513c;
+const MINUS = 0x5b8def;
+const LIGHT = ['cage', 'foot', 'glass', 'plate', 'led', 'legs', 'leads', 'cap', 'seat'];
+const STEM = ['stem', 'cover', 'inlay', ...LIGHT];
+const BASE = ['base', 'button', 'nut', 'battery', 'usb'];
+const LAMP = [...BASE, ...STEM, 'magnets', 'picture'];
+const LID = ['shade', 'disc', 'frame', 'frame-magnets'];
+
+/** What happens in each step of the engine's list. */
+function script(id: string, k: Kit, s: Spec, angle: number): Scene {
+  const [c, n] = [Math.cos(angle), Math.sin(angle)];
+  const out = (t: number, d: number, z = 0): Key => [t, c * d, n * d, z];
+  const tall = Math.max(k.base_height + 40, s.led_height + 30);
+  // As high up the stem as the light above leaves room for.
+  const up = Math.max(Math.min(24, k.stem - k.base_height - 8), 0);
+  const corner = s.mode === 'corner';
+  const aside = (corner ? -2.9 : -2) * k.base_half - 26;
+  const view: Vec3 = [0.55, -1, 0.75];
+  // Halves of a corner lamp's cover go on last; elsewhere the cover is on the stem before the light.
+  const stem = corner ? ['stem', ...LIGHT] : STEM;
+  switch (id) {
+    case 'halves':
+      return { on: ['base-left', 'base-right'], from: [0.35, -0.9, 0.9], seconds: 4,
+        moves: [[['base-left'], [0.05, -45, 0, 0], [0.85, 0, 0, 0]], [['base-right'], [0.05, 45, 0, 0], [0.85, 0, 0, 0]]] };
+    case 'switch':
+      return { on: ['base', 'button', 'nut'], from: [0.4 + c, n - 0.3, 1.1], seconds: 5,
+        moves: [[['button'], out(0.05, 55), out(0.4, 0)], [['nut'], out(0.05, -34, 45), out(0.45, -34), out(0.62, -14), out(0.95, 0)]],
+        dials: { nut: [[0.62, 0], [0.95, 1]] } };
+    case 'power':
+      return s.power === 'battery'
+        ? { on: BASE, from: corner ? [-1, -0.7, -0.6] : [0.5, -0.9, -1], seconds: 3.5, moves: [[['battery'], corner ? [0.05, -46, 0, -46] : [0.05, 0, 0, -65], [0.9, 0, 0, 0]]] }
+        : { on: BASE, from: [0.5, -0.6, 1.1], seconds: 4, moves: [[['usb'], [0.05, 0, 14, 55], [0.6, 0, 14, 0], [0.95, 0, 0, 0]]] };
+    case 'seat':
+      return { on: ['seat', 'led', 'legs'], from: view, seconds: 3, moves: [[['led', 'legs'], [0.05, 0, 0, 30], [0.9, 0, 0, 0]]] };
+    case 'led':
+      return { on: ['plate', 'led', 'legs'], from: view, seconds: 5, moves: [[['led', 'legs'], [0.05, 0, 0, 26], [0.5, 0, 0, 0]]],
+        dials: { bend: [[0.55, 0], [0.95, 1]] } };
+    case 'cage':
+      return { on: ['cage', 'plate', 'led', 'legs', 'leads'], from: view, seconds: 5,
+        moves: [[['plate', 'led', 'legs', 'leads'], [0.05, 0, 0, 32], [0.5, 0, 0, 0]]], dials: { leads: [[0.55, 0], [0.95, 0.6]] } };
+    case 'tube': {
+      const above = 34;
+      return { on: ['foot', 'glass', 'plate', 'led', 'legs', 'leads'], from: view, seconds: 6,
+        moves: [
+          [['glass'], [0, 0, 0, above], [0.55, 0, 0, above], [0.92, 0, 0, 0]],
+          [['plate', 'led', 'legs', 'leads'], [0.05, 0, 0, above + s.tube_length + 6], [0.45, 0, 0, above], [0.55, 0, 0, above], [0.92, 0, 0, 0]],
+        ],
+        dials: { leads: [[0, 0.6]] } };
+    }
+    case 'thread':
+      return { on: stem.filter((p) => p !== 'cap'), from: view, seconds: 6,
+        moves: [
+          [['cover', 'inlay'], [0.05, 0, 0, k.stem - k.base_height + 30], [0.4, 0, 0, up]],
+          [LIGHT, [0, 0, 0, k.stem - 6 + 40], [0.42, 0, 0, k.stem - 6 + 40], [0.9, 0, 0, 0]],
+        ],
+        dials: { leads: [[0.85, 0.6], [1, 1]] } };
+    case 'cap':
+      return { on: stem, from: view, seconds: 3, moves: [[['cover', 'inlay'], [0, 0, 0, up]], [['cap'], [0.05, 0, 0, 35], [0.9, 0, 0, 0]]] };
+    case 'wire':
+      return { on: [...BASE, ...stem, 'wires'], from: [0.12, -1, 0.42], seconds: 8,
+        moves: [[STEM, [0, aside, 0, 0]], [['cover', 'inlay'], [0, aside, 0, up]]],
+        dials: { plus: [[0.03, 0], [0.24, 1]], middle: [[0.26, 0], [0.48, 1]], minus: [[0.5, 0], [0.68, 1]],
+          // Pressed: it lights up. Pressed again: it is off.
+          press: [[0.72, 0], [0.75, 1], [0.88, 1], [0.91, 0]], glow: [[0.75, 0], [0.78, 1], [0.9, 1], [0.93, 0]] } };
+    case 'close':
+      if (corner) {
+        // The light does not fit through the hole: a half comes in from each side of the stem.
+        const half = (side: string) => ['cover-' + side, ...(s.cover_picture === 'inlay' ? ['cover-picture-' + side] : [])];
+        const comes = (way: number): Key[] => [[0.35, way * IN, 0, IN + DOWN], [0.8, 0, 0, DOWN], [0.95, 0, 0, 0]];
+        return { on: [...BASE, ...stem, ...half('left'), ...half('right'), 'wires'], from: view, seconds: 6,
+          moves: [[stem, [0.05, 0, 0, 42], [0.3, 0, 0, 0]], [half('left'), ...comes(-1)], [half('right'), ...comes(1)]] };
+      }
+      return { on: [...BASE, ...STEM, 'wires'], from: view, seconds: 6,
+        moves: [
+          [STEM, [0.05, aside, 0, 0], [0.22, aside, 0, 42], [0.42, 0, 0, 42], [0.62, 0, 0, 0]],
+          [['cover', 'inlay'], [0.05, aside, 0, up], [0.22, aside, 0, up + 42], [0.42, 0, 0, up + 42], [0.62, 0, 0, up], [0.7, 0, 0, up], [0.95, 0, 0, 0]],
+        ] };
+    case 'magnets':
+      return { on: [...LAMP.filter((p) => p !== 'picture'), 'frame', 'frame-magnets'], from: view, seconds: 5,
+        moves: [
+          [['frame'], [0, 0, 0, 62]],
+          [['magnets'], [0.05, 0, 0, 24], [0.45, 0, 0, 0]],
+          [['frame-magnets'], [0, 0, 0, 38], [0.5, 0, 0, 38], [0.9, 0, 0, 62]],
+        ] };
+    case 'picture':
+      return { on: LAMP, from: [0.25, -0.8, 1.2], seconds: 3.5, moves: [[['picture'], [0.05, 0, 0, 45], [0.9, 0, 0, 0]]] };
+    case 'sides':
+      return { on: ['shade'], from: [0.5, -1, 0.9], seconds: 1.6 + s.sides * 0.9,
+        moves: Array.from({ length: s.sides }, (_, i) => {
+          const a = (corner ? -Math.PI / 4 : -Math.PI / 2) + (i / s.sides) * 2 * Math.PI;
+          const far = s.half * 0.9;
+          const t = (v: number) => 0.05 + (0.9 * v) / s.sides;
+          return [[`side-${i + 1}`], [t(i), Math.cos(a) * far, Math.sin(a) * far, 0], [t(i + 1), 0, 0, 0]];
+        }) };
+    case 'frame':
+      return { on: [...LAMP, 'frame', 'frame-magnets', 'shade'], from: view, seconds: 7,
+        moves: [
+          [['frame', 'frame-magnets'], [0.03, 0, 0, tall - 12], [0.25, 0, 0, 0], [0.7, 0, 0, 0], [0.97, 0, 0, tall]],
+          [['shade'], [0.28, 0, 0, tall], [0.55, 0, 0, 0], [0.7, 0, 0, 0], [0.97, 0, 0, tall]],
+        ] };
+    case 'disc':
+      return { on: LID, from: [0.4, -0.9, 0.9], seconds: 3.5, moves: [[['disc'], [0.05, 0, 0, 60], [0.9, 0, 0, 0]]] };
+    case 'shade':
+      return { on: [...LAMP, ...LID], from: view, seconds: 4, moves: [[LID, [0.05, 0, 0, tall], [0.9, 0, 0, 0]]] };
+    case 'screws':
+      // They fly by themselves: see `stunt`.
+      return { on: ['ground', 'screws'], from: [0, -0.5, 1], seconds: 9, moves: [] };
+    default:
+      return s.mode === 'ceiling'
+        ? { on: [...LAMP, ...LID, 'ground'], seconds: 6, moves: [[[...LAMP, ...LID], [0.05, 0, 0, 400], [0.5, 0, 0, 0]]],
+            dials: { night: [[0.55, 0], [0.7, 1]], glow: [[0.77, 0], [0.95, 1]] } }
+        : { on: [...LAMP, ...LID, 'ground', 'screws'],
+            seconds: 9.5,
+            // It comes from below, so that the screws are seen first. The heads go through the wide holes, then the lamp slides down onto them.
+            moves: [[[...LAMP, ...LID], [0.1, 0, -2.6 * s.half - k.hook[1], 110], [0.3, 0, SLIDE, 110], [0.48, 0, SLIDE, 0], [0.58, 0, 0, 0]]],
+            // The room's light goes off, then the lamp goes on.
+            dials: { night: [[0.62, 0], [0.74, 1]], glow: [[0.8, 0], [0.95, 1]] } };
+  }
+}
+
+/** The value between keys, eased; before the first and after the last it stands still. */
+function between(keys: number[][], t: number, at: number): number {
+  const i = keys.findIndex((k) => k[0] > t);
+  if (i === 0) return keys[0][at];
+  if (i < 0) return keys[keys.length - 1][at];
+  const [a, b] = [keys[i - 1], keys[i]];
+  return a[at] + (b[at] - a[at]) * ease((t - a[0]) / (b[0] - a[0]));
+}
+
+/** How long a screw is behind the wall, and where its middle is: it flies as if it had wings there. */
+const LONG = 28;
+const WINGS = 11.5;
+/** How high over the wall they fly. */
+const HIGH = 44;
+/** Radius of the turn towards the wall, and of the looping. */
+const [TURN, LOOP] = [26, 24];
+const TAU = 2 * Math.PI;
+
+/** Where the middle goes: along the wall towards the screw's place at 0, then down to it. The left one does a looping, the right one a barrel roll. */
+function course(roll: boolean, d: number): THREE.Vector3 {
+  const start = 260;
+  const loop = roll ? 0 : TAU * LOOP;
+  const before = start - TURN - 40;
+  const flat = start - TURN + loop;
+  if (d > flat) {
+    const a = Math.min((d - flat) / TURN, Math.PI / 2);
+    return new THREE.Vector3(TURN * (Math.sin(a) - 1), 0, HIGH - TURN * (1 - Math.cos(a)));
+  }
+  if (roll) {
+    const a = (d / flat) * 3 * TAU;
+    const out = 17 * Math.sin((d / flat) * Math.PI) ** 2;
+    return new THREE.Vector3(d - start, out * Math.sin(a), HIGH + out * Math.cos(a));
+  }
+  const a = Math.min(Math.max(d - before, 0) / LOOP, TAU);
+  return new THREE.Vector3(Math.min(d, before) + Math.max(d - before - loop, 0) - start + LOOP * Math.sin(a), LOOP * (1 - Math.cos(a)), HIGH);
+}
+
+/** Puts a screw where it is at a time of the step: 0 comes from the left, 1 a little later from the right. */
+export function stunt(o: THREE.Object3D, i: number, t: number) {
+  const u = Math.min(Math.max((t - (i ? 0.45 : 0.02)) / 0.5, 0), 1);
+  const way = i ? -1 : 1;
+  const length = 260 - TURN + (i ? 0 : TAU * LOOP) + (TURN * Math.PI) / 2;
+  const d = Math.min(u / 0.68, 1) * length;
+  const at = course(!!i, d);
+  const to = course(!!i, d + 0.5).sub(at);
+  if (d + 0.5 > length) to.set(0, 0, -1);
+  // The tip points at the wall: from here it is turned in.
+  const inside = Math.max(u - 0.68, 0) / 0.32;
+  at.z -= inside * (HIGH - TURN + WINGS);
+  for (const v of [at, to]) v.x *= way;
+  o.position.copy(at).addScaledVector(to.normalize(), -WINGS);
+  o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), to);
+  // One roll with every turn of the barrel roll, then it is screwed in.
+  o.rotateZ((i ? -Math.min(d / (260 - TURN), 1) * 3 * TAU : 0) - inside * 6 * TAU);
+}
+
+/** A whole one, its tip down: point, thread, shank, countersunk head with a cross. */
+function screw(): THREE.Group {
+  const side = [[0, -LONG], [1.3, -LONG + 5]];
+  for (let z = -LONG + 5; z < -2; z += 1.6) side.push([2.4, z + 0.8], [1.4, z + 1.6]);
+  side.push([1.7, 0], [1.7, 2.2], [3.7, 4.2], [3.7, 5], [0, 5]);
+  const steel = metal(0x5b5a66);
+  const cross = matt(0x15141a);
+  const body = new THREE.Mesh(new THREE.LatheGeometry(side.map(([r, z]) => new THREE.Vector2(r, z)), 32).rotateX(Math.PI / 2), steel);
+  steel.side = THREE.DoubleSide;
+  const bar = (x: number, y: number) => {
+    const o = new THREE.Mesh(new THREE.BoxGeometry(x, y, 0.3), cross);
+    o.position.z = 5;
+    return o;
+  };
+  return group(body, bar(4.6, 1), bar(1, 4.6));
+}
+
+const metal = (color: number) => new THREE.MeshStandardMaterial({ color, metalness: 0.5, roughness: 0.35 });
+const matt = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, flatShading: true, side: THREE.DoubleSide });
+
+/** A cylinder from z0 to z1. */
+function rod(r: number, z0: number, z1: number, m: THREE.Material, around = 32) {
+  const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, z1 - z0, around).rotateX(Math.PI / 2), m);
+  o.position.z = (z0 + z1) / 2;
+  return o;
+}
+function box(lo: Vec3, hi: Vec3, m: THREE.Material) {
+  const o = new THREE.Mesh(new THREE.BoxGeometry(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]), m);
+  o.position.set((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
+  return o;
+}
+const group = (...l: THREE.Object3D[]) => {
+  const g = new THREE.Group();
+  for (const o of l) g.add(o);
+  return g;
+};
+const tube = (points: THREE.Vector3[], m: THREE.Material) =>
+  new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, false, 'centripetal'), 90, 0.75, 7), m);
+/** Shows the first part of a tube. */
+function grow(o: THREE.Mesh, v: number) {
+  o.geometry.setDrawRange(0, Math.round(v * 90) * 42);
+}
+
+/** Plays the building of the lamp in the editor, step by step. */
+export class Bench {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(FOV, 1, 2, 30000);
+  private controls: OrbitControls;
+  private sky = new THREE.HemisphereLight(0xfff8ee, 0x8f8a9c, 2);
+  private key = new THREE.DirectionalLight(0xffffff, 1.9);
+  private lamp = new THREE.PointLight(GLOW, 0, 0, 0);
+  /** One entry can be several objects, and an object can answer to two names. */
+  private things = new Map<string, THREE.Object3D[]>();
+  private legs: THREE.Object3D[] = [];
+  private leads: THREE.Mesh[] = [];
+  private wires = new THREE.Group();
+  private knob!: THREE.Object3D;
+  /** Left and right, each in its place on the wall. */
+  private screws: THREE.Object3D[] = [];
+  private halo = halo();
+  /** The same light on the wall as in the designer. */
+  private walls = new Walls();
+  private table = new THREE.MeshBasicMaterial();
+  private print = matt(0x3fbd97);
+  private lid = matt(0x2f9f8a);
+  private back = new THREE.Color();
+  private bulb = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, emissive: 0xffc27a, emissiveIntensity: 0, transparent: true, opacity: 0.85, roughness: 0.25 });
+  private wireStuff = [new THREE.MeshStandardMaterial({ color: PLUS, roughness: 0.6 }), new THREE.MeshStandardMaterial({ color: MINUS, roughness: 0.6 })];
+  private spec!: Spec;
+  private kit!: Kit;
+  private button!: Built['switch'];
+  private act?: Scene;
+  private extent = 300;
+  private flight?: { t: number; from: [THREE.Vector3, THREE.Vector3, number]; to: [THREE.Vector3, THREE.Vector3, number] };
+  private dirty = true;
+  private last = 0;
+  private frame = 0;
+  private t = 0;
+  playing = false;
+  /** Called with the time in the step, 0 to 1, while it plays. */
+  ontime = (_t: number) => {};
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.camera.up.set(0, 0, 1);
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = !calm();
+    this.controls.minDistance = 40;
+    this.controls.maxDistance = 16000;
+    this.controls.addEventListener('change', () => (this.dirty = true));
+    this.controls.addEventListener('start', () => (this.flight = undefined));
+    this.key.position.set(-300, -500, 900);
+    this.scene.add(this.sky, this.key, this.lamp, this.halo);
+    this.frame = requestAnimationFrame(this.tick);
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.frame);
+    this.controls.dispose();
+    this.clear();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+  }
+
+  private clear() {
+    for (const o of new Set([...this.things.values()].flat())) {
+      o.removeFromParent();
+      o.traverse((m) => (m as THREE.Mesh).geometry?.dispose());
+    }
+    this.things.clear();
+  }
+
+  setDark(dark: boolean) {
+    this.back.set(dark ? 0x1b1a21 : 0xe4e4ec);
+    if (this.act) this.pose(this.t);
+  }
+
+  resize() {
+    const { clientWidth: w, clientHeight: h } = this.canvas;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    if (this.act) this.look(true);
+  }
+
+  /** `extent`: how far from the lamp its picture reaches. */
+  setBuilt(base: Built, shade: Built, extent: number) {
+    this.clear();
+    [this.spec, this.kit, this.button, this.extent] = [shade.spec, shade.kit, base.switch, extent];
+    const cover = matt(0xf2ece0);
+    const names: Record<string, string> = {
+      'light-cage': 'cage', 'led-plate': 'plate', 'tube-foot': 'foot', 'led-plug': 'plate', 'led-seat': 'seat', 'magnet-frame': 'frame', 'picture-disc': 'disc',
+      'cover-picture': shade.spec.cover_picture === 'inlay' ? 'inlay' : 'picture',
+    };
+    const throws: THREE.BufferGeometry[] = [];
+    const add = (part: Part) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(part.positions, 3));
+      g.setIndex(new THREE.BufferAttribute(part.indices, 1));
+      const o = new THREE.Mesh(g, part.group === 'cover' ? cover : part.group === 'shade' ? this.lid : this.print);
+      throws.push(g);
+      const side = part.file.startsWith('side-');
+      const half = /-(left|right)$/;
+      const whole = part.file.replace(half, '');
+      this.put(names[whole] ?? (side ? 'shade' : whole), o);
+      if (side || half.test(part.file)) this.things.set(part.file, [o]);
+    };
+    [...base.parts, ...shade.parts].filter((p) => p.group !== 'loose').forEach(add);
+    this.buy();
+    this.walls.block('shade', throws);
+    this.walls.place(this.spec, outlines(this.spec, sizes(this.spec, base.least_half)), extent);
+    this.walls.rays.lamp = 0;
+  }
+
+  private put(name: string, ...l: THREE.Object3D[]) {
+    this.things.set(name, [...(this.things.get(name) ?? []), ...l]);
+    this.scene.add(...l);
+  }
+
+  /** Simple models of what is bought, where the engine left room for it. */
+  private buy() {
+    const { kit: k, spec: s, button: b } = this;
+    const steel = metal(0xc9ccd0);
+    const black = matt(0x3a3942);
+
+    const corner = s.mode === 'corner';
+    /** Built flat, then laid on one of a corner's walls; x runs along it. */
+    const onWall = (way: number, ...l: THREE.Object3D[]) => {
+      const g = group(...l);
+      g.rotation.y = (-way * Math.PI) / 4;
+      return g;
+    };
+
+    // Built along z, outwards, then laid towards the button's side.
+    const lie = (o: THREE.Object3D) => {
+      const holder = group(o);
+      o.rotation.y = Math.PI / 2;
+      holder.rotation.z = b.angle;
+      return holder;
+    };
+    const face = b.from - k.switch_wall + k.floor;
+    const [r, head] = [s.switch_hole / 2, s.switch_head / 2];
+    const pins = [-2.5, 2.5].map((y) => {
+      const pin = rod(0.6, -23, -17, steel, 8);
+      pin.position.y = y;
+      return pin;
+    });
+    this.knob = group(rod(head * 0.66, 0, 4.5, steel));
+    const button = group(rod(head, 0, 1.8, steel), this.knob, rod(r - 0.15, -12, 0, steel), rod(r - 1, -18, -12, black), ...pins);
+    button.position.x = face;
+    this.put('button', lie(button));
+    const hole = new THREE.Path().absarc(0, 0, r - 0.1, 0, 2 * Math.PI);
+    const hex = new THREE.Shape(Array.from({ length: 6 }, (_, i) => new THREE.Vector2(k.nut / 2, 0).rotateAround(new THREE.Vector2(), (i * Math.PI) / 3)));
+    hex.holes.push(hole);
+    const nut = new THREE.Mesh(new THREE.ExtrudeGeometry(hex, { depth: 2.4, bevelEnabled: false, curveSegments: 24 }).translate(0, 0, -2.4), steel);
+    nut.position.x = b.from - k.switch_wall;
+    this.put('nut', lie(nut));
+    for (const n of ['button', 'nut']) this.things.get(n)![0].children[0].position.z = b.z;
+
+    if (k.bay) {
+      const [lo, hi] = k.bay;
+      const holder = group(box([-29.5, -16, hi[2] - 5], [29.5, 16, hi[2] - 0.3], black));
+      for (const way of [-1, 1]) {
+        holder.add(box([way * 28 - 1.4, -16, 1], [way * 28 + 1.4, 16, hi[2] - 0.3], black));
+        const cell = group(rod(7, -25, 14, matt(0x4b4a55)), rod(7, 14, 24, matt(0xd9933f)), rod(2.6, 24, 25.5, steel));
+        cell.rotation.y = (way * Math.PI) / 2;
+        cell.position.set(0, way * 7.9, 8);
+        holder.add(cell);
+      }
+      if (corner) {
+        holder.rotation.z = Math.PI / 2;
+        holder.position.x = -(lo[0] + hi[0]) / 2;
+      } else holder.position.y = (lo[1] + hi[1]) / 2;
+      this.put('battery', corner ? onWall(-1, holder) : holder);
+    }
+    if (k.usb) {
+      const [y, z] = [-k.usb[0], k.usb[1]];
+      this.put('usb', group(box([-8.5, y, z], [8.5, y + 16, z + 1.5], matt(0x2f6f4a)), box([-4.5, y - 0.8, z + 1.5], [4.5, y + 6.5, z + 4.8], steel)));
+    }
+
+    const h = s.led_height;
+    const up = s.mode === 'ceiling';
+    const w = s.led_d / 2;
+    const led = group(rod(w + 0.4, 0, 1, this.bulb), rod(w, 1, 1 + s.led_d * 0.9, this.bulb));
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(w, 24, 16), this.bulb);
+    dome.position.z = 1 + s.led_d * 0.9;
+    led.add(dome);
+    led.position.z = up ? h - 3 : h + 4;
+    if (!up) led.rotation.x = Math.PI;
+    this.put('led', led);
+
+    // Each leg bends twice: over its arm and down past the end of it. The long one is plus.
+    // In a clear tube: over the disc and down along its inside.
+    const over = k.tube ? k.tube[1] - 2 : 16.1;
+    if (k.tube) this.put('glass', new THREE.Mesh(clearTube(k.tube), CLEAR));
+    this.legs = [];
+    const legs = group();
+    const ends: THREE.Vector3[] = [];
+    (k.tube ? [29.1 - over, 26.1 - over].map((d) => Math.min(d, s.tube_length - 14)) : [13, 10]).forEach((down, i) => {
+      const second = group(rod(0.35, 0, down, steel, 8));
+      second.position.z = over;
+      const first = group(rod(0.35, 0, over, steel, 8), second);
+      first.position.set(1.27, up || k.tube ? 0 : 1.4, 0);
+      const side = group(first);
+      side.rotation.z = i * Math.PI;
+      legs.add(side);
+      this.legs.push(first, second);
+      const end = up ? new THREE.Vector3(1.27, 0, h - 3 - over - down) : new THREE.Vector3(1.27 + over, k.tube ? 0 : 1.4, h + 4 - down);
+      ends.push(end.applyAxisAngle(new THREE.Vector3(0, 0, 1), i * Math.PI + (up ? 0 : k.arms)));
+    });
+    legs.position.z = led.position.z;
+    if (up) legs.rotation.x = Math.PI;
+    else legs.rotation.z = k.arms;
+    this.put('legs', legs);
+
+    this.leads = ends.map((end, i) => {
+      const x = i ? -1.2 : 1.2;
+      const way = end.clone().setZ(0).normalize();
+      const at = (d: number, z: number) => way.clone().multiplyScalar(d).setZ(z);
+      const points = up ? [end] : [end.clone().setZ(end.z + 2), end, ...(k.tube ? [at(k.tube[1] - 1.2, k.tube[2] + 4), at(2.2, k.tube[2])] : [at(9, h - 12.3), at(2.4, h - 12)]), at(1.6, k.stem - 1)];
+      points.push(new THREE.Vector3(x, 0, k.foot + 21), new THREE.Vector3(x, -1.5, k.foot + 13.5), this.leadEnd(i));
+      return tube(points, this.wireStuff[i]);
+    });
+    this.put('leads', group(...this.leads));
+    this.wires = new THREE.Group();
+    this.put('wires', this.wires);
+
+    const spots = (name: string, z: number) =>
+      this.put(name, group(...k.magnets.map(([x, y]) => {
+        const m = corner ? onWall(Math.sign(x), rod(s.magnet_d / 2, z, z + s.magnet_h, steel)) : group(rod(s.magnet_d / 2, z, z + s.magnet_h, steel));
+        m.position.set(x, y, k.base_height + (corner ? Math.abs(x) : 0));
+        return m;
+      })));
+    spots('magnets', -s.magnet_h);
+    spots('frame-magnets', 0);
+
+    this.screws = [-1, 1].map(() => screw());
+    this.put('screws', ...this.screws.map((o, i) => {
+      const way = i ? 1 : -1;
+      const place = group(o);
+      place.position.set(way * k.hook[0], k.hook[1], 0);
+      return corner ? onWall(way, place) : place;
+    }));
+    const ground: THREE.Mesh[] = (corner ? this.walls.all : [this.walls.first]).map((r) => r.mesh);
+    if (up) ground.push(new THREE.Mesh(new THREE.CircleGeometry(520, 96), this.table));
+    // A little behind what lies on it.
+    for (const o of ground) o.position.z = -0.2;
+    this.put('ground', ...ground);
+  }
+
+  /** Where a lead comes out of the foot of the stem. */
+  private leadEnd(i: number) {
+    return new THREE.Vector3(i ? -2.5 : 2.5, -11, this.kit.foot + 12);
+  }
+
+  /** The wires in the base, to wherever the stem is just now. */
+  private wire(stem: THREE.Vector3, grown: number[]) {
+    for (const o of this.wires.children as THREE.Mesh[]) o.geometry.dispose();
+    this.wires.clear();
+    const { kit: k, button: b, spec: s } = this;
+    const pin = (side: number) => {
+      const d = b.from - k.switch_wall + k.floor - 23;
+      return new THREE.Vector3(Math.cos(b.angle) * d - Math.sin(b.angle) * side, Math.sin(b.angle) * d + Math.cos(b.angle) * side, b.z);
+    };
+    const source = (i: number) => {
+      if (k.usb) return new THREE.Vector3(i ? -4 : 4, 16 - k.usb[0], k.usb[1] + 2);
+      const [x, y] = k.bay![0];
+      if (s.mode !== 'corner') return new THREE.Vector3(i ? 24 : 27, y - 2, 15);
+      return new THREE.Vector3(2 - x, y + (i ? 3 : 6), 15).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4);
+    };
+    const lead = (i: number) => this.leadEnd(i).add(stem);
+    // Wires hang in a bow: the further apart the ends, the higher it is. With the stem in its place they lie under the cover.
+    const run = (a: THREE.Vector3, z: THREE.Vector3, grown: number, m: THREE.Material) => {
+      const mid = a.clone().lerp(z, 0.5);
+      mid.z = Math.max(a.z, z.z) + Math.min(a.distanceTo(z) * 0.22, 26);
+      mid.z = Math.min(mid.z, k.base_height - 7 + (s.mode === 'corner' ? Math.abs(mid.x) : 0) + stem.length());
+      mid.y -= 5;
+      const o = tube([a, mid, z], m);
+      grow(o, grown);
+      this.wires.add(o);
+      return mid;
+    };
+    const mid = run(source(0), pin(2.5), grown[0], this.wireStuff[0]);
+    if (s.power === 'usb_c' && grown[0] > 0.5) {
+      const resistor = rod(1.5, -3.5, 3.5, matt(0xd9b98a), 16);
+      resistor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), pin(2.5).sub(source(0)).normalize());
+      resistor.position.copy(mid);
+      this.wires.add(resistor);
+    }
+    run(pin(-2.5), lead(0), grown[1], this.wireStuff[0]);
+    run(lead(1), source(1), grown[2], this.wireStuff[1]);
+  }
+
+  /** Shows a step at a time in it. */
+  show(id: string, t: number, soon = !this.act) {
+    // The first one is just there: there is no view yet to come from.
+    this.act = script(id, this.kit, this.spec, this.button.angle);
+    this.seek(t);
+    this.look(soon);
+  }
+
+  seek(t: number) {
+    this.t = t;
+    this.pose(t);
+  }
+
+  private offset(name: string, t: number, to = new THREE.Vector3()) {
+    const keys = this.act!.moves.findLast(([who]) => who.includes(name))?.slice(1) as Key[] | undefined;
+    return keys ? to.set(between(keys, t, 1), between(keys, t, 2), between(keys, t, 3)) : to.set(0, 0, 0);
+  }
+
+  private pose(t: number) {
+    const act = this.act!;
+    const dial = (d: Dial, rest: number) => (act.dials?.[d] ? between(act.dials[d], t, 1) : rest);
+    for (const o of new Set([...this.things.values()].flat())) o.visible = false;
+    const shown = act.on.includes('shade') ? [...act.on, ...[...this.things.keys()].filter((n) => n.startsWith('side-'))] : act.on;
+    const place = new THREE.Vector3();
+    for (const name of shown) {
+      // A side goes with the shade unless it moves by itself.
+      const own = act.moves.some(([who]) => who.includes(name));
+      if (name.startsWith('side-') && !own) continue;
+      this.offset(name, t, place);
+      for (const o of this.things.get(name) ?? []) {
+        o.visible = true;
+        if (o.userData.home === undefined) o.userData.home = o.position.clone();
+        o.position.copy(o.userData.home).add(place);
+      }
+    }
+    this.things.get('nut')![0].children[0].rotation.z = dial('nut', 1) * 5 * Math.PI;
+    const bend = this.spec.mode === 'ceiling' ? 0 : dial('bend', 1);
+    // First over the arm, then down.
+    this.legs.forEach((l, i) => (l.rotation.y = (Math.min(Math.max(bend * 2 - (i % 2), 0), 1) * Math.PI) / 2));
+    for (const l of this.leads) grow(l, dial('leads', 1));
+    if (act.on.includes('wires')) this.wire(this.offset('stem', t), [dial('plus', 1), dial('middle', 1), dial('minus', 1)]);
+    this.knob.position.z = -1.7 * dial('press', 0);
+    const flying = act.on.includes('screws') && !act.on.includes('led');
+    this.screws.forEach((o, i) => stunt(o, i, flying ? t : 1));
+    const glow = dial('glow', 0);
+    const night = dial('night', 0);
+    this.bulb.emissiveIntensity = glow * 3;
+    this.offset('led', t, this.lamp.position).z += this.spec.led_height;
+    this.halo.position.copy(this.lamp.position);
+    this.halo.material.opacity = glow;
+    this.halo.visible = glow > 0;
+    this.halo.scale.setScalar(this.spec.mode === 'ceiling' ? 60 : 85);
+    this.lamp.intensity = glow * 3.2;
+    // Lamp on in a dark room: the designer's light and colours (scene.ts). For the test alone the room only dims.
+    const dim = act.on.includes('ground') ? 0 : glow;
+    const mix = THREE.MathUtils.lerp;
+    this.sky.intensity = mix(2 - dim * 0.9, 0.55 + glow * 0.25, night);
+    this.key.intensity = mix(1.9 - dim, 0.55, night);
+    const back = this.back.clone().lerp(new THREE.Color(0x141318), night);
+    this.scene.background = back;
+    this.print.color.set(0x3fbd97).lerp(new THREE.Color(PRINT), night);
+    this.lid.color.set(0x2f9f8a).lerp(new THREE.Color(PRINT), night);
+    this.table.color.set(0x9a9bb4).lerp(new THREE.Color(0x2a2b3b), night);
+    for (const { mesh, targets } of this.walls.all) {
+      // By day a corner only shows if its walls are not equally bright.
+      const day = mesh === this.walls.second.mesh ? 0.47 : 0.62;
+      const u = mesh.material.uniforms;
+      u.uMap.value = targets.lamp.texture;
+      u.uLive.value = 0;
+      u.uBased.value = 1;
+      u.uPower.value = glow * 1.15;
+      u.uAmbient.value = mix(day, 0.045, night);
+      u.uBack.value.copy(back);
+    }
+    this.dirty = true;
+  }
+
+  /** Stands where everything the step moves can be seen. */
+  private look(soon: boolean) {
+    const act = this.act!;
+    if (!act.from) return this.stand(...this.front(), soon);
+    const all = new THREE.Box3();
+    const now = this.t;
+    for (const t of [0, 0.5, 1]) {
+      this.pose(t);
+      for (const name of act.on) if (name !== 'ground') for (const o of this.things.get(name) ?? []) all.expandByObject(o);
+    }
+    if (act.on.includes('ground')) {
+      // The screws and room for what they do on their way.
+      const [x, y] = this.kit.hook;
+      all.set(new THREE.Vector3(-x - 90, y - 55, 0), new THREE.Vector3(x + 90, y + 75, 70));
+    }
+    this.pose(now);
+    const target = all.getCenter(new THREE.Vector3());
+    const way = new THREE.Vector3(...act.from).normalize();
+    // Measured across the view, so that a flat or a tall thing fills it as well as a round one.
+    const right = new THREE.Vector3(0, 0, 1).cross(way).normalize();
+    const up = way.clone().cross(right);
+    const tan = Math.tan((FOV * Math.PI) / 360);
+    let far = 0;
+    for (let i = 0; i < 8; i++) {
+      const p = new THREE.Vector3(i & 1 ? all.max.x : all.min.x, i & 2 ? all.max.y : all.min.y, i & 4 ? all.max.z : all.min.z).sub(target);
+      far = Math.max(far, p.dot(way) + (1.02 * Math.max(Math.abs(p.dot(up)), Math.abs(p.dot(right)) / this.camera.aspect)) / tan);
+    }
+    this.stand(target.clone().addScaledVector(way, far), target, FOV, soon);
+  }
+
+  /** Where the designer shows the finished lamp from (scene.ts, look): its front view, or the room under a ceiling. */
+  private front(): [THREE.Vector3, THREE.Vector3, number] {
+    const { mode, ceiling, viewer } = this.spec;
+    const tan = Math.tan((FOV * Math.PI) / 360);
+    const fit = (half: number) => (half * 1.12) / Math.min(this.camera.aspect, 1);
+    if (mode === 'ceiling') {
+      const d = fit(Math.max(ceiling * 0.6, this.extent * 0.85)) / tan;
+      return [new THREE.Vector3(d * 0.3, -d * 0.95, ceiling * 0.34), new THREE.Vector3(0, 0, ceiling * 0.56), FOV];
+    }
+    // From the viewer's eye in a corner: anywhere else the picture is skewed.
+    const d = mode === 'corner' ? viewer : fit(this.extent) / tan;
+    // A hair below the middle, so that up stays up.
+    return [new THREE.Vector3(0, -d * 1e-3, d), new THREE.Vector3(), (Math.atan(fit(this.extent) / d) * 360) / Math.PI];
+  }
+
+  private stand(eye: THREE.Vector3, target: THREE.Vector3, fov: number, soon: boolean) {
+    if (soon || calm()) {
+      this.camera.position.copy(eye);
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+      this.controls.target.copy(target);
+      this.controls.update();
+      this.flight = undefined;
+    } else this.flight = { t: 0, from: [this.camera.position.clone(), this.controls.target.clone(), this.camera.fov], to: [eye, target, fov] };
+    this.dirty = true;
+  }
+
+  private tick = (now: number) => {
+    this.frame = requestAnimationFrame(this.tick);
+    const dt = Math.min((now - this.last) / 1000, 0.05);
+    this.last = now;
+    if (!this.act) return;
+    if (this.flight) {
+      const f = this.flight;
+      f.t = Math.min(f.t + dt / 0.9, 1);
+      this.camera.position.lerpVectors(f.from[0], f.to[0], ease(f.t));
+      this.controls.target.lerpVectors(f.from[1], f.to[1], ease(f.t));
+      this.camera.fov = THREE.MathUtils.lerp(f.from[2], f.to[2], ease(f.t));
+      this.camera.updateProjectionMatrix();
+      if (f.t === 1) this.flight = undefined;
+      this.dirty = true;
+    }
+    if (this.playing) {
+      this.seek(Math.min(this.t + dt / this.act.seconds, 1));
+      if (this.t === 1) this.playing = false;
+      this.ontime(this.t);
+    }
+    this.controls.update();
+    // A few rays a frame while the lamp is being hung: done before it goes on.
+    if (this.act.on.includes('ground') && this.walls.cast(this.renderer, this.spec, 'lamp')) {
+      for (const r of this.walls.all) r.mesh.material.uniforms.uCount.value = this.walls.rays.lamp;
+      this.dirty = true;
+    }
+    if (!this.dirty) return;
+    this.dirty = false;
+    this.renderer.render(this.scene, this.camera);
+  };
+}

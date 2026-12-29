@@ -44,6 +44,10 @@
     const [a, b] = [room.toScreen(...spot(0, 1)), room.toScreen(...spot(0, 1, pl.width * 0.07 + 12))];
     return a && b ? { a, b } : null;
   });
+  const bounds = $derived.by(() => {
+    void tick;
+    return room.bounds;
+  });
   const size = $derived(`${(pl.width / 10).toFixed(0)} × ${(high / 10).toFixed(0)} cm`);
   const under = $derived.by(() => {
     void tick;
@@ -113,9 +117,9 @@
 </script>
 
 <svg transition:fade={{ duration: 180 }} class={{ dragging: drag }}>
-  {#if studio.shade?.report}
-    <path class="reach" d={path(studio.shade.report.reach)} />
-    <path class="dead" d={path(studio.shade.report.dead_zone)} />
+  {#if bounds}
+    <path class="reach" d={path(bounds.reach)} />
+    <path class="dead" d={path(bounds.dead_zone)} />
   {/if}
   {#if pl.layout === 'flat'}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->

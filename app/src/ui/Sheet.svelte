@@ -1,0 +1,241 @@
+<script lang="ts">
+  import type { Built } from '../lib/types';
+
+  let { base, shade }: { base: Built; shade: Built } = $props();
+
+  const s = $derived(shade.spec);
+  const kit = $derived(shade.kit);
+  const parts = $derived([...base.parts, ...shade.parts].filter((p) => p.group !== 'loose'));
+  const grams = $derived(Math.round(parts.reduce((a, p) => a + p.grams, 0)));
+  const mm = (v: number) => `${+v.toFixed(1)}`;
+  const hexagon = (x: number, y: number, r: number) =>
+    Array.from({ length: 6 }, (_, i) => `${x + r * Math.cos((i * Math.PI) / 3)},${y + r * Math.sin((i * Math.PI) / 3)}`).join(' ');
+</script>
+
+<!-- A measure from (x, y), `long` to the right or down, its number beside it. -->
+{#snippet across(x: number, y: number, long: number, text: string)}
+  <path class="dim" d="M{x} {y - 4}v8M{x + long} {y - 4}v8M{x} {y}h{long}" />
+  <text x={x + long / 2} y={y + 13} text-anchor="middle">{text}</text>
+{/snippet}
+{#snippet down(x: number, y: number, long: number, text: string)}
+  <path class="dim" d="M{x - 4} {y}h8M{x - 4} {y + long}h8M{x} {y}v{long}" />
+  <text x={x + 7} y={y + long / 2 + 4}>{text}</text>
+{/snippet}
+
+{#snippet sketch(id: string)}
+  {#if id === 'led'}
+    {const r = 20}
+    <path class="light" d="M75.5 43.3 56.5 10.4M75.5 72.7 56.5 105.6M65.0 25.1A38 38 0 0 0 65.0 90.9" />
+    <path class="light hidden" d="M79.8 34.4 74.4 3.8M79.8 81.6 74.4 112.2" />
+    <path class="light" d="M62.2 15.2A48 48 0 0 1 73.2 11.2M68.2 10.0L73.2 11.2l-3.6 4.2M62.2 100.8A48 48 0 0 0 73.2 104.8M68.2 106.0L73.2 104.8l-3.6 -4.2" />
+    <text x="16" y="62">120°</text><text x="82" y="16">wider is better</text>
+    <path d="M98 {58 - r}h-8a{r} {r} 0 0 0 0 {2 * r}h8zM98 {55 - r}h7v{2 * r + 6}h-7z" />
+    <path d="M105 50h88M105 66h66M90 50h6v5M90 66h6v-5" />
+    <text x="198" y="54">+</text><text x="176" y="70">−</text>
+    {@render across(98, 94, 95, 'long leg: plus')}
+    {@render down(128, 58 - r, 2 * r, '')}
+    <text x="134" y="62">Ø {mm(s.led_d)}</text>
+  {:else if id === 'switch'}
+    {const k = $derived(42 / s.switch_head)}
+    {const t = $derived(s.switch_hole * k)}
+    {const n = $derived(kit.nut * k)}
+    {const body = $derived(18 * k)}
+    <path class="axis" d="M8 56H140M176 20v72M144 56h64" />
+    <rect x="26" y="35" width={2 * k} height="42" rx="1.5" />
+    <rect x={26 - 2.6 * k} y="42" width={2.6 * k} height="28" rx="2" />
+    <rect x={26 + 2 * k} y={56 - t / 2} width={body} height={t} />
+    <path d={Array.from({ length: 7 }, (_, i) => `M${26 + (3 + i * 1.5) * k} ${56 - t / 2}l${-0.8 * k} ${t}`).join('')} class="thin" />
+    <rect x={26 + 5 * k} y={56 - n / 2} width={2.4 * k} height={n} class="hidden" />
+    <path d="M{26 + 2 * k + body} 49h{5 * k}M{26 + 2 * k + body} 63h{5 * k}" />
+    <circle cx="176" cy="56" r="21" /><circle cx="176" cy="56" r="14" />
+    <polygon class="hidden" points={hexagon(176, 56, n / 2)} />
+    {@render across(26 + 2 * k, 94, body + 5 * k, `room for ${mm(Math.floor(kit.deep))}`)}
+    {@render across(155, 94, 42, `Ø ${mm(s.switch_head)}`)}
+    <text x={26 + 2 * k + body / 2} y="18" text-anchor="middle">hole Ø {mm(s.switch_hole)}</text>
+  {:else if id === 'tube'}
+    {const k = $derived(Math.min(110 / s.tube_length, 58 / s.tube_outer))}
+    {const [o, i, l] = $derived([s.tube_outer * k, s.tube_inner * k, s.tube_length * k])}
+    <path class="axis" d="M8 52H{30 + l}M176 16v72M140 52h72" />
+    <rect x="18" y={52 - o / 2} width={l} height={o} />
+    <path class="hidden" d="M18 {52 - i / 2}h{l}M18 {52 + i / 2}h{l}" />
+    <circle cx="176" cy="52" r={o / 2} /><circle cx="176" cy="52" r={i / 2} />
+    {@render across(18, 92, l, mm(s.tube_length))}
+    {@render across(176 - o / 2, 92, o, `Ø ${mm(s.tube_outer)}, in ${mm(s.tube_inner)}`)}
+  {:else if id === 'holder'}
+    <rect x="10" y="22" width="120" height="66" rx="3" />
+    {#each [27, 57] as y, i (y)}
+      <rect x="20" {y} width="96" height="27" rx="3" /><path d={i ? `M20 ${y + 9}h-4v9h4` : `M116 ${y + 9}h4v9h-4`} />
+      <text x={i ? 28 : 102} y={y + 18}>+</text><text x={i ? 102 : 28} y={y + 18}>−</text>
+    {/each}
+    <path class="light" d="M124 22c0-12 8-12 14-14M116 22c0-14 10-16 20-18" />
+    <rect x="156" y="22" width="33" height="66" rx="2" /><circle class="hidden" cx="173" cy="40" r="14" /><circle class="hidden" cx="173" cy="71" r="14" />
+    {@render across(10, 98, 120, '60 at most')}
+    {@render across(156, 98, 33, '16')}
+    {@render down(196, 22, 66, '33')}
+  {:else if id === 'cells'}
+    <rect x="34" y="36" width="126" height="36" rx="4" /><path d="M160 47h6v14h-6M128 36v36" />
+    <text x="142" y="58">+</text><text x="44" y="58">−</text><text x="86" y="58" text-anchor="middle">AA 1.5 V</text>
+    {@render across(34, 86, 132, '50.5')}
+    {@render down(180, 36, 36, 'Ø 14')}
+  {:else if id === 'usb'}
+    <rect x="62" y="24" width="76" height="64" rx="3" /><rect x="82" y="60" width="36" height="34" rx="5" />
+    {#each [72, 128] as x (x)}<circle cx={x} cy="33" r="4" />{/each}
+    <text x="72" y="50" text-anchor="middle">−</text><text x="128" y="50" text-anchor="middle">+</text>
+    <rect class="thin" x="90" y="34" width="6" height="12" /><rect class="thin" x="104" y="34" width="6" height="12" />
+    <text x="146" y="62">17</text><path class="dim" d="M138 24h10M138 88h10M142 24v28M142 68v20" />
+    {@render across(62, 104, 76, '')}
+    <text x="146" y="108">19 at most</text>
+  {:else if id === 'resistor'}
+    <path d="M14 56h54M152 56h54" /><path d="M68 56c0-20 14-18 22-14h40c8-4 22-6 22 14s-14 18-22 14H90c-8 4-22 6-22-14z" />
+    <path class="thin" d="M84 42v28M98 42v28M112 42v28M136 41v30" />
+    <text x="110" y="98" text-anchor="middle">100 to 150 Ω</text>
+  {:else if id === 'magnets'}
+    {const k = $derived(48 / s.magnet_d)}
+    <path class="axis" d="M66 20v72M30 56h72" />
+    <circle cx="66" cy="56" r="24" /><rect x="140" y="32" width={s.magnet_h * k} height="48" />
+    {@render across(42, 94, 48, `Ø ${mm(s.magnet_d)}`)}
+    {@render across(140, 94, s.magnet_h * k, mm(s.magnet_h))}
+  {:else if id === 'screws'}
+    <path class="axis" d="M14 40h192" />
+    {#each [40, 180] as x (x)}<circle cx={x} cy="40" r="13" /><circle class="hidden" cx={x} cy="40" r="6.5" /><path d="M{x - 7} 40h14M{x} 33v14" />{/each}
+    {#if s.mode === 'corner'}<path d="M110 18v44" />{/if}
+    {@render across(40, 72, s.mode === 'corner' ? 70 : 140, mm(Math.round((s.mode === 'corner' ? 1 : 2) * kit.hook[0])))}
+    <text x={s.mode === 'corner' ? 134 : 110} y="34" text-anchor="middle">{s.mode === 'corner' ? 'corner' : 'level'}</text>
+  {:else}
+    <path d="M40 74a26 26 0 1 1 52 0 26 26 0 1 1-52 0M46 74a20 20 0 1 1 40 0 20 20 0 1 1-40 0M52 74a14 14 0 1 1 28 0 14 14 0 1 1-28 0" transform="translate(0 -18)" />
+    <path class="light" d="M66 82c26 0 30-14 48-14M66 86c30 0 34-10 52-10" />
+    <rect x="132" y="28" width="60" height="10" rx="5" /><rect x="132" y="46" width="44" height="10" rx="5" />
+    <path d="M138 74h36l10 6-10 6h-36zM184 78h12v4h-12" />
+  {/if}
+{/snippet}
+
+<div class="sheet">
+  <h3>To buy</h3>
+  <ul class="cards">
+    {#each shade.needs as n (n.id)}
+      <li>
+        <svg viewBox="0 0 220 122" aria-hidden="true">{@render sketch(n.id)}</svg>
+        <h4><span>{n.count}×</span> {n.name}</h4>
+        <p>{n.text}</p>
+      </li>
+    {/each}
+  </ul>
+  <p class="note">Sketches in millimetres, each to its own scale.</p>
+  <h3>To print <span class="note">up to {grams} g in all</span></h3>
+  <ul class="printed">
+    {#each parts as p (p.file)}
+      <li><span>{p.name}</span><span class="note">{p.size.map((v) => v.toFixed(0)).join(' × ')} mm</span><span class="note g">{Math.round(p.grams)} g</span></li>
+    {/each}
+  </ul>
+</div>
+
+<style>
+  .sheet {
+    position: absolute;
+    inset: 0;
+    overflow: hidden auto;
+    padding: 28px 32px 40px;
+    background: var(--ground);
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+  h3 {
+    margin-bottom: 12px;
+    font-size: 18px;
+    font-weight: 620;
+  }
+  h3 .note {
+    margin-left: 8px;
+    font-weight: 400;
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 24px 18px;
+  }
+  .cards + .note {
+    margin: 16px 0 32px;
+  }
+  /* Drawing paper: the same blue by day and by night. */
+  svg {
+    display: block;
+    width: 100%;
+    border-radius: 10px;
+    background:
+      linear-gradient(rgb(255 255 255 / 0.07) 1px, transparent 1px) 0 0 / 100% 14px,
+      linear-gradient(90deg, rgb(255 255 255 / 0.07) 1px, transparent 1px) 0 0 / 14px 100%,
+      #1c4a80;
+    fill: none;
+    stroke: #eef5ff;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  svg :global(text) {
+    fill: #d3e5ff;
+    stroke: none;
+    font-size: 10.5px;
+    font-weight: 500;
+  }
+  .dim {
+    stroke: #9cc4f5;
+    stroke-width: 0.9;
+  }
+  .axis {
+    stroke: #9cc4f5;
+    stroke-width: 0.7;
+    stroke-dasharray: 9 3 2 3;
+  }
+  .hidden {
+    stroke-width: 0.9;
+    stroke-dasharray: 3 3;
+  }
+  .thin {
+    stroke-width: 0.8;
+  }
+  .light {
+    stroke: #ffc56b;
+  }
+  h4 {
+    margin: 12px 0 4px;
+    font-size: 15px;
+    font-weight: 620;
+  }
+  h4 span {
+    color: var(--key);
+    font-variant-numeric: tabular-nums;
+  }
+  .cards p {
+    color: var(--soft);
+    font-size: 13px;
+    text-wrap: pretty;
+  }
+  .printed {
+    max-width: 560px;
+  }
+  .printed li {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 38px;
+    border-top: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+  }
+  .printed li :nth-child(2) {
+    margin-left: auto;
+  }
+  .g {
+    min-width: 44px;
+    text-align: right;
+  }
+  @media (max-width: 819px) {
+    .sheet {
+      padding: 16px 16px 28px;
+    }
+  }
+</style>

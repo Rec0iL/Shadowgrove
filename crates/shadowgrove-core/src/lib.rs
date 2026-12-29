@@ -1,7 +1,9 @@
 //! Shadowgrove's engine: a picture and a lamp in, printable parts out.
 
 pub mod base;
+mod corner;
 pub mod export;
+mod hold;
 pub mod mesh;
 pub mod patterns;
 pub mod picture;
@@ -40,16 +42,29 @@ pub struct Part {
     pub mesh: TriMesh,
     /// Turns it as it is printed (rows of a 3x4 matrix, no mirroring); its corner goes to 0.
     pub turn: [[f64; 4]; 3],
+    /// Printed inside the part before it: that one's corner goes to 0 instead of its own.
+    pub inside: Option<[f64; 3]>,
 }
 
 impl Part {
-    /// The mesh as it lies on the printer's bed.
-    pub fn printed(&self) -> TriMesh {
+    /// The mesh turned as it is printed.
+    fn laid(&self) -> TriMesh {
         let mut m = self.mesh.clone();
         m.map(|p| self.turn.map(|r| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3]));
-        let lo = m.bbox().0;
+        m
+    }
+
+    /// The mesh as it lies on the printer's bed.
+    pub fn printed(&self) -> TriMesh {
+        let mut m = self.laid();
+        let lo = self.inside.unwrap_or_else(|| m.bbox().0);
         m.map(|p| [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]]);
         m
+    }
+
+    pub fn size(&self) -> [f64; 3] {
+        let (lo, hi) = self.printed().bbox();
+        [0, 1, 2].map(|k| hi[k] - lo[k])
     }
 
     /// Whether a size fits the bed, straight or turned by 45 degrees.

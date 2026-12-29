@@ -50,9 +50,8 @@ const START: Record<Mode, (s: Spec) => void> = {
     s.placement = { ...s.placement, x: 0, y: 0, width: 640, ring_height: 230 };
   },
   corner: (s) => {
-    s.led_height = 140;
-    s.corner = 190;
-    s.placement = { ...s.placement, x: 0, y: 0, width: 600, ring_height: 210 };
+    s.led_height = 180;
+    s.placement = { ...s.placement, x: 0, y: 0, width: 390, ring_height: 85 };
   },
   ceiling: (s) => {
     s.led_height = 50;
@@ -66,24 +65,28 @@ class Studio {
   ink = $state.raw<Ink | null>(null);
   shade = $state.raw<Built | null>(null);
   base = $state.raw<Built | null>(null);
-  /** The shade shown is a quick draft of what is being changed. */
-  draft = $state(false);
+  /** The parts are not yet those of what is set. */
+  stale = $state(true);
   busy = $state(false);
   error = $state('');
   message = $state('');
   past = $state.raw<string[]>([]);
   future = $state.raw<string[]>([]);
 
-  onbuilt = (_kind: 'base' | 'shade', _built: Built, _fine: boolean) => {};
+  onbuilt = (_kind: 'base' | 'shade', _built: Built) => {};
+  /** What is set has changed: to be shown at once, the parts follow. */
+  onaim = (_spec: Spec, _ink: Ink) => {};
 
   private running = false;
-  private again: 'draft' | 'fine' | null = null;
+  /** Counts what is asked for; what was built for an older one is not shown. */
+  private wish = 0;
+  private asked = 0;
+  private made = 0;
   private baseKey = '';
   private settle = 0;
   private note = 0;
   private toast = 0;
   private now = '';
-  private live = false;
   private pictureNo = 0;
   private pictures: Promise<void> = Promise.resolve();
 
@@ -100,32 +103,32 @@ class Studio {
     }
     this.now = this.text();
     await this.loadPicture();
-    this.request('fine');
+    this.request();
   }
 
   // ---- changes
 
   /** Call after changing the spec. `live`: the change goes on (a slider being dragged). */
   changed(live = false) {
-    this.live = live;
-    this.request('draft');
+    this.aim();
     clearTimeout(this.settle);
-    this.settle = window.setTimeout(() => this.finish(), live ? 450 : 130);
+    this.settle = window.setTimeout(() => this.request(), live ? 120 : 0);
     this.remember();
   }
 
-  private finish() {
-    this.live = false;
-    this.request('fine');
+  private aim() {
+    this.wish++;
+    this.stale = true;
+    if (this.ink) this.onaim(plain(this.spec), this.ink);
   }
 
   async setSource(source: Source) {
     const ring = source.type === 'pattern' && isRing(source.kind);
     const was = this.source.type === 'pattern' && isRing(this.source.kind);
     const kept = { source: plain(this.source), layout: this.spec.placement.layout, invert: this.spec.placement.invert };
+    if (source.type === 'pattern' && this.source.type === 'image') this.spec.placement.invert = false;
     this.source = source;
     if (ring !== was || source.type === 'image') this.spec.placement.layout = ring ? 'ring' : 'flat';
-    if (source.type === 'pattern') this.spec.placement.invert = false;
     if (await this.loadPicture()) this.changed();
     else {
       this.source = kept.source;
@@ -193,37 +196,41 @@ class Studio {
 
   // ---- building
 
-  private request(kind: 'draft' | 'fine') {
-    // A finer build asked for is not replaced by a rougher one, unless things move on.
-    this.again = kind === 'fine' || this.again !== 'fine' || this.live ? kind : 'fine';
+  private request() {
+    this.aim();
+    this.asked = this.wish;
     if (!this.running) void this.run();
   }
 
   private async run() {
     this.running = true;
-    while (this.again) {
-      const fine = this.again === 'fine';
-      this.again = null;
+    while (this.made < this.asked) {
+      const wish = this.wish;
       this.busy = true;
       try {
         await this.pictures;
         const spec = plain(this.spec);
-        if (!fine) spec.cell = 0.5;
         const key = JSON.stringify([
           spec.mode, spec.sides, spec.half, spec.led_height, spec.disc_height, spec.power, spec.switch_hole, spec.switch_head,
-          spec.magnets, spec.magnet_d, spec.magnet_h, spec.clearance, spec.led_d, spec.bed,
+          spec.magnets, spec.magnet_d, spec.magnet_h, spec.clearance, spec.led_d, spec.bed, spec.frame_tabs && [spec.tab_height, spec.tab_width, spec.tab_thickness],
+          spec.clear_tube && [spec.tube_outer, spec.tube_inner, spec.tube_length],
+          // Only a cover with a picture on it has to follow the picture.
+          spec.cover_picture !== 'none' && [spec.cover_picture, this.pictureNo, spec.placement, spec.min_width, spec.cell],
         ]);
         if (key !== this.baseKey) {
           this.base = await engine.build('base', spec);
           this.baseKey = key;
-          this.onbuilt('base', this.base, fine);
+          this.onbuilt('base', this.base);
         }
         const built = await engine.build('shade', spec);
+        this.made = wish;
+        if (wish !== this.wish) continue;
         this.shade = built;
-        this.draft = !fine;
+        this.stale = false;
         this.error = '';
-        this.onbuilt('shade', built, fine);
+        this.onbuilt('shade', built);
       } catch (e) {
+        this.made = wish;
         this.baseKey = '';
         if ((e as { crashed?: boolean }).crashed) await this.loadPicture();
         this.error = 'The shade could not be worked out with these settings. Undo the last change and try again.';
@@ -280,8 +287,7 @@ class Studio {
     this.spec = p.spec;
     this.source = p.source;
     if (JSON.stringify(p.source) !== picture) await this.loadPicture();
-    this.live = false;
-    this.request('fine');
+    this.request();
     this.save();
   }
 
@@ -317,7 +323,7 @@ class Studio {
       clearTimeout(this.settle);
       if (name === 'test') await engine.build('test', plain(this.spec));
       else {
-        if (this.draft || this.busy) this.finish();
+        if (this.stale) this.request();
         while (this.running) await new Promise((ok) => setTimeout(ok, 40));
         if (this.error) return;
       }

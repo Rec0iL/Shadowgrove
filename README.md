@@ -18,11 +18,16 @@ Nothing to install, no account. Your pictures stay on your computer.
 - **Your picture or a drawn one:** SVG, PNG or JPG, or one of eight patterns that come out different every time.
 - **Place it on the wall:** drag, size and turn the shadow right in the 3D view.
 - **Any shape:** square, round, or with 3, 5, 6 or 8 sides. Flat sides print without supports and are glued together.
-- **Wall, corner or ceiling:** the picture can run round a corner, or shine upwards from a table lamp.
+- **Wall, corner or ceiling:** a diamond folded into a corner throws the picture over both walls, and a table lamp shines it up to the ceiling.
 - **Hidden picture:** folds the shade into facets, so that only the shadow shows the picture.
+- **Only the picture glows:** let the shade close above the light, or fill everything round the picture with shadow.
+- **The part behind the lamp:** printed into the cover in a second colour, or as pieces to glue into pockets.
+- **A clear tube for the light:** a piece of acrylic tube in your size takes the place of the printed arms, so nothing beside the light throws a stripe.
+- **Follows your hand:** shadow, shade and cover picture move with the mouse; the exact parts follow within a second.
 - **One base, many pictures:** magnets let you swap the shade.
-- **It holds together:** loose pieces get bridges, and lines too thin to print are widened.
-- **Everything you need to build it:** STL and 3MF files, a shopping list, wiring and assembly steps.
+- **It holds together:** loose pieces get bridges, heavy ones as many bars as their weight needs, and lines too thin to print are widened.
+- **How to build:** an animated guide puts your own lamp together step by step, wiring included, with a parts list and a sketch of everything to buy.
+- **Files:** STL and 3MF, ready to print, with the same list and steps as text.
 
 The base takes one LED, a push button that stays in (12, 16, 19 or 22 mm) and either two AA
 batteries or USB-C.
@@ -30,6 +35,7 @@ batteries or USB-C.
 > [!NOTE]
 > Shadowgrove is new, and nobody has printed a whole lamp with it yet. Start with the test print
 > (Print tab): it shows which hole sizes and line widths come out right on your printer.
+> How much weight a bar can hold is worked out, not measured.
 
 ## Offline
 
@@ -38,7 +44,7 @@ The whole app is one HTML file that works without a connection. Right-click
 
 ## Build it yourself
 
-Needs [Rust](https://rustup.rs) with the target `wasm32-unknown-unknown`, and Node 22 or newer.
+Needs [Rust](https://rustup.rs) with the target `wasm32-unknown-unknown`, and Node 22 or newer. Runs in every browser since 2023.
 
 ```bash
 npm --prefix app install
@@ -52,6 +58,7 @@ cargo test --release          # follows the light through the finished parts
 - `crates/shadowgrove-web`: the engine's plain C interface for the browser
 - `app`: Svelte and three.js; the shadow you see is drawn from the printable parts themselves
 - `tools/make_logo.py`: draws the icon and the banner
+- `tools/bench.mjs`: times the browser's engine on every kind of lamp
 
 ## Support
 

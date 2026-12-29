@@ -66,6 +66,17 @@ impl Scene {
     }
 }
 
+/// A point of the picture where it is in the room. In a corner it hangs flat across the fold for the
+/// viewer: where the line from their eye through it meets a wall.
+fn on_wall(s: &Spec, x: f64, y: f64) -> V {
+    if s.mode != Mode::Corner { return [x, y, 0.0] }
+    // eye + t * (point - eye) with z = |x|.
+    let t = s.viewer / (s.viewer + x.abs());
+    let p = [x * t, y * t, s.viewer * (1.0 - t)];
+    assert!((p[2] - p[0].abs()).abs() < 1e-9);
+    p
+}
+
 fn spec(f: impl FnOnce(&mut Spec)) -> Spec {
     let mut s = Spec { cell: 0.2, ..Default::default() };
     f(&mut s);
@@ -99,19 +110,14 @@ fn compare(s: &Spec, pic: &Picture) -> (f64, f64, u32) {
         let (x, y) = (((i % n) as f64 + 0.5) / n as f64 * 2.0 - 1.0, ((i / n) as f64 + 0.5) / n as f64 * 2.0 - 1.0);
         let (x, y) = (x * span, y * span);
         let r = x.hypot(y);
-        // The corner's second wall, folded back up.
         let (target, mag) = if ceiling {
             if x.abs().max(y.abs()) * depth / (s.ceiling - s.led_height) > s.half - 5.5 { continue }
             ([-x, y, s.ceiling], (s.ceiling - s.led_height) / depth)
         } else {
-            if r < s.half * 1.5 * s.led_height / depth { continue }
-            if s.mode == Mode::Corner && x > s.corner {
-                ([s.corner, y, x - s.corner], 6.0)
-            } else {
-                let mag = r / s.half;
-                if mag * (1.0 - s.reach) > 0.93 { continue }
-                ([x, y, 0.0], mag)
-            }
+            let at = on_wall(s, x, y);
+            let far = at[0].hypot(at[1]);
+            if far < s.half * 1.5 * s.led_height / depth || far / s.half * (1.0 - s.reach) > 0.93 { continue }
+            (at, r.max(far * s.wide()) / s.half)
         };
         let want = |x: f64, y: f64| ready.wanted(p, 0.0, x, y) > 0.5;
         let w = want(x, y);
@@ -178,15 +184,160 @@ fn a_hidden_picture_in_a_square_shade() {
 }
 
 #[test]
+fn blacked_out_light_only_leaves_through_the_picture() {
+    for (sides, one_piece, hidden) in [(4, false, 0.0), (0, false, 0.0), (6, true, 0.6)] {
+        let s = spec(|s| { s.sides = sides; s.one_piece = one_piece; s.hidden = hidden; s.blackout = true });
+        let pic = picture(Kind::Tree);
+        // The posts take a little light in each corner: two bridges wide, seen at a slant.
+        let slant = s.half_angle().cos();
+        let posts = f64::from(if sides == 0 { 4 } else { sides }) * 2.0 * s.bridge_width * slant * slant / s.half / std::f64::consts::TAU;
+        faithful(&s, &pic, 0.02 + posts * 1.8);
+        let (parts, _) = build(&s, &pic);
+        let meshes: Vec<&TriMesh> = parts.iter().map(|p| &p.mesh).collect();
+        let scene = Scene::new([0.0, 0.0, s.led_height], &meshes);
+        // From past the openings to a little above the light: dark all round.
+        let corner = s.half / s.half_angle().cos();
+        for i in 0..720 {
+            // Off the mesh's own edges, where a ray can slip between two triangles.
+            let (sin, cos) = ((f64::from(i) + 0.27) * 0.5f64.to_radians()).sin_cos();
+            for up in [-s.led_height * (1.0 - s.reach) + 0.5, -4.0, 0.0, 6.0] {
+                assert!(scene.dark([cos * 20.0 * corner, sin * 20.0 * corner, s.led_height + up * 20.0]), "{sides} sides, {i}, {up}");
+            }
+        }
+        let open = spec(|s| s.sides = sides);
+        let plain = build(&open, &pic).0;
+        let meshes: Vec<&TriMesh> = plain.iter().map(|p| &p.mesh).collect();
+        assert!(!Scene::new([0.0, 0.0, open.led_height], &meshes).dark([2000.0, 10.0, open.led_height]));
+    }
+}
+
+#[test]
+fn all_round_the_picture_it_can_be_dark() {
+    // A small picture to one side: a lit frame with a dark bar in it.
+    let ink: Vec<u8> = (0..90 * 60).map(|i| if (30..60).contains(&(i % 90)) { 255 } else { 0 }).collect();
+    let pic = Picture::from_bytes(90, 60, &ink).unwrap();
+    for sides in [0, 4] {
+        let s = spec(|s| { s.sides = sides; s.placement.surround = true; s.placement.x = 60.0; s.placement.width = 420.0 });
+        faithful(&s, &pic, 0.02);
+        let (parts, r) = build(&s, &pic);
+        assert_eq!((r.loose, r.weak), (0, 0));
+        let meshes: Vec<&TriMesh> = parts.iter().map(|p| &p.mesh).collect();
+        let scene = Scene::new([0.0, 0.0, s.led_height], &meshes);
+        for i in 0..720 {
+            let (sin, cos) = ((f64::from(i) + 0.27) * 0.5f64.to_radians()).sin_cos();
+            for far in [400.0, 700.0, 3000.0, 20000.0] {
+                assert!(scene.dark([cos * far, sin * far, 0.0]), "{sides} sides, {i}, {far}");
+            }
+        }
+    }
+    for (mode, layout) in [(Mode::Wall, Layout::Ring), (Mode::Corner, Layout::Flat), (Mode::Ceiling, Layout::Flat)] {
+        let s = spec(|s| {
+            s.mode = mode;
+            s.placement.surround = true;
+            s.placement.layout = layout;
+            if mode == Mode::Ceiling { (s.led_height, s.placement.width) = (50.0, 1200.0) }
+        });
+        let (_, r) = build(&s, &pic);
+        assert_eq!((r.loose, r.weak), (0, 0), "{mode:?} {layout:?}");
+    }
+}
+
+#[test]
+fn glue_tabs_stay_out_of_the_shadow() {
+    for (sides, high, wide) in [(0, 5.0, 24.0), (4, 5.0, 24.0), (4, 20.0, 999.0)] {
+        let s = spec(|s| { s.sides = sides; s.frame_tabs = true; s.tab_height = high; s.tab_width = wide; s.tab_thickness = if wide > 24.0 { 3.4 } else { 1.6 } });
+        faithful(&s, &picture(Kind::Tree), 0.02);
+        // Everything the frame hides from the light, the shade's closed edge hides too.
+        let parts = build(&s, &Picture::from_bytes(1, 1, &[0]).unwrap()).0;
+        let of = |frame: bool| parts.iter().filter(|p| (p.file == "magnet-frame") == frame).map(|p| &p.mesh).collect::<Vec<_>>();
+        let light = [0.0, 0.0, s.led_height];
+        let (frame, shade) = (Scene::new(light, &of(true)), Scene::new(light, &of(false)));
+        let mut hidden = 0;
+        for i in 0..200 * 200 {
+            // Off the diagonals: there a ray slips between two sides that are not glued yet.
+            let p = [f64::from(i % 200) - 99.3, f64::from(i / 200) - 99.5, 0.0];
+            if p[0].hypot(p[1]) > s.half * 1.42 && frame.dark(p) {
+                hidden += 1;
+                assert!(shade.dark(p), "{sides} sides: the frame shows at {p:?}");
+            }
+        }
+        assert!(hidden > 100, "{hidden}");
+    }
+}
+
+#[test]
+fn a_blacked_out_shade_holds_together_without_a_picture() {
+    let blank = Picture::from_bytes(1, 1, &[0]).unwrap();
+    for (sides, mode) in [(0, Mode::Wall), (3, Mode::Wall), (4, Mode::Corner), (8, Mode::Wall)] {
+        let s = spec(|s| { s.sides = sides; s.mode = mode; s.blackout = true; s.bridges = false });
+        let (parts, r) = build(&s, &blank);
+        // A corner's shade rises to both sides, with the walls.
+        let rise = if mode == Mode::Corner { (s.half + s.thickness) * s.wide() } else { 0.0 };
+        assert_eq!((r.islands, r.loose), (0, 0), "{sides} {mode:?}");
+        assert!(parts.iter().all(|p| p.group != Group::Loose) && (r.shade_height - rise - s.led_height - 14.0).abs() < 1.0, "{}", r.shade_height);
+    }
+}
+
+#[test]
 fn round_a_corner() {
-    let s = spec(|s| {
-        s.mode = Mode::Corner;
-        s.corner = 170.0;
-        s.led_height = 150.0;
-        s.placement.width = 560.0;
-        s.placement.x = 30.0;
-    });
-    faithful(&s, &picture(Kind::Tree), 0.02);
+    for (surround, kind) in [(false, Kind::Tree), (false, Kind::Mandala), (true, Kind::Leaves)] {
+        let s = spec(|s| {
+            s.mode = Mode::Corner;
+            s.led_height = 140.0;
+            s.placement.width = 560.0;
+            s.placement.x = 30.0;
+            s.viewer = 900.0;
+            s.placement.surround = surround;
+        });
+        faithful(&s, &picture(kind), 0.02);
+    }
+}
+
+#[test]
+fn nothing_of_a_corner_lamp_shows_in_its_picture() {
+    let blank = Picture::from_bytes(1, 1, &[0]).unwrap();
+    for (power, hole, tabs) in [(Power::Battery, 12.0, true), (Power::UsbC, 12.0, false), (Power::Battery, 22.0, false)] {
+        let s = spec(|s| { s.mode = Mode::Corner; s.power = power; s.switch_hole = hole; s.frame_tabs = tabs; s.led_height = 140.0 });
+        let (parts, _) = build(&s, &blank);
+        let base = shadowgrove_core::base::build(&s, &blank);
+        let all = Scene::new([0.0, 0.0, s.led_height], &parts.iter().chain(&base).filter(|p| !["cap", "led-plate", "light-cage"].contains(&p.file.as_str())).map(|p| &p.mesh).collect::<Vec<_>>());
+        let n = 200;
+        let mut lit = 0;
+        for i in 0..n * n {
+            let (x, y) = ((f64::from(i % n) + 0.37) * 6.0 - 600.0, (f64::from(i / n) + 0.41) * 6.0 - 600.0);
+            // Where the picture may be: past the closed band, a little further than it is thick.
+            let past = s.half * s.led_height / (s.led_height - s.strip()) + 3.0;
+            let at = on_wall(&s, x, y);
+            if (at[0].abs() + at[1].abs()) / s.wide() > past {
+                assert!(!all.dark(at), "{power:?} {hole}: something shades {x:.0}, {y:.0}");
+                lit += 1;
+            }
+        }
+        assert!(lit > 10000, "{lit}");
+    }
+}
+
+#[test]
+fn what_surrounds_a_round_picture_begins_at_its_circle() {
+    for (mode, kind, invert) in [(Mode::Wall, Kind::Tree, false), (Mode::Corner, Kind::Mandala, false), (Mode::Wall, Kind::Cells, true)] {
+        for surround in [true, false] {
+            let s = spec(|s| {
+                s.mode = mode;
+                s.led_height = if mode == Mode::Corner { 180.0 } else { 100.0 };
+                s.placement.width = 400.0;
+                s.placement.surround = surround;
+                s.placement.invert = invert;
+                // The upper part hangs on bars: their shadows are not what is asked here.
+                s.bridges = false;
+            });
+            let (parts, _) = build_shade(&s, &picture(kind));
+            let scene = Scene::new([0.0, 0.0, s.led_height], &parts.iter().map(|p| &p.mesh).collect::<Vec<_>>());
+            // Near the corners of the square it is drawn in, beside the seams between the sides.
+            for (x, y) in [(180.0, 160.0), (-160.0, 180.0), (180.0, -160.0), (-160.0, -180.0)] {
+                assert_eq!(scene.dark(on_wall(&s, x, y)), surround, "{mode:?} {kind:?} {surround}: {x}, {y}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -229,8 +380,20 @@ fn a_picture_in_one_piece_can_still_fall_apart_on_four_sides() {
     assert_eq!((r.islands, r.loose), (3, 3));
     assert_eq!(parts.iter().filter(|p| p.group == Group::Loose).count(), 3);
     let (parts, r) = build(&spec(|_| ()), &pic);
-    assert_eq!((r.islands, r.loose, r.bridges.len()), (3, 0, 3));
+    assert_eq!((r.islands, r.loose, r.bridges.len() - r.braces), (3, 0, 3));
     assert!(parts.iter().all(|p| p.group != Group::Loose));
+}
+
+#[test]
+fn a_heavy_sign_hangs_on_more_than_one_bar() {
+    // A slab high over the lamp: one loose piece on the upper side.
+    let (w, h) = (600, 300);
+    let ink: Vec<u8> = (0..w * h).map(|i| if i / w < 200 { 255 } else { 0 }).collect();
+    let pic = Picture::from_bytes(w, h, &ink).unwrap();
+    let of = |bridges: bool, high: f64| build(&spec(|s| { s.bridges = bridges; s.placement.y = high; s.placement.width = 420.0 }), &pic).1;
+    let r = of(true, 200.0);
+    assert!(r.islands >= 1 && r.braces >= 1 && (r.loose, r.weak) == (0, 0), "{} loose, {} braces, {} weak", r.islands, r.braces, r.weak);
+    assert_eq!((of(false, 200.0).braces, of(false, 200.0).bridges.len()), (0, 0));
 }
 
 #[test]

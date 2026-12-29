@@ -10,13 +10,15 @@ pub struct Picture {
     pub w: usize,
     pub h: usize,
     pub ink: Vec<f32>,
+    /// Pixels from the middle to the edge of a round picture; 0 for one that fills its rectangle.
+    pub round: f64,
 }
 
 impl Picture {
     /// From 8-bit darkness (255: shadow).
     pub fn from_bytes(w: usize, h: usize, bytes: &[u8]) -> Option<Picture> {
         (w > 0 && h > 0 && bytes.len() == w * h)
-            .then(|| Picture { w, h, ink: bytes.iter().map(|&b| f32::from(b) / 255.0).collect() })
+            .then(|| Picture { w, h, ink: bytes.iter().map(|&b| f32::from(b) / 255.0).collect(), round: 0.0 })
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -43,53 +45,96 @@ impl Picture {
         for v in &mut ink {
             *v = (*v + shift).clamp(0.0, 1.0);
         }
-        Picture { w: self.w, h: self.h, ink }
+        Picture { ink, ..*self }
     }
 
-    fn at(&self, x: i64, y: i64) -> f64 {
+    fn at(&self, x: i64, y: i64, outside: f64) -> f64 {
         if x < 0 || y < 0 || x >= self.w as i64 || y >= self.h as i64 {
-            0.0
+            outside
         } else {
             f64::from(self.ink[y as usize * self.w + x as usize])
         }
     }
 
-    /// `wrap`: the left edge follows the right one. Otherwise there is light outside.
-    fn sample(&self, x: f64, y: f64, wrap: bool) -> f64 {
+    /// `wrap`: the left edge follows the right one. Otherwise it is as dark as `outside` there.
+    #[inline]
+    fn sample(&self, x: f64, y: f64, wrap: bool, outside: f64) -> f64 {
         let (x, y) = (x - 0.5, y - 0.5);
         let (fx, fy) = (x - x.floor(), y - y.floor());
         let (x0, y0) = (x.floor() as i64, y.floor() as i64);
+        if x0 >= 0 && y0 >= 0 && x0 + 1 < self.w as i64 && y0 + 1 < self.h as i64 {
+            let i = y0 as usize * self.w + x0 as usize;
+            let [a, b, c, d] = [i, i + 1, i + self.w, i + self.w + 1].map(|i| f64::from(self.ink[i]));
+            return (a * (1.0 - fx) + b * fx) * (1.0 - fy) + (c * (1.0 - fx) + d * fx) * fy;
+        }
         let col = |x: i64| if wrap { x.rem_euclid(self.w as i64) } else { x };
         let (a, b) = (col(x0), col(x0 + 1));
-        (self.at(a, y0) * (1.0 - fx) + self.at(b, y0) * fx) * (1.0 - fy)
-            + (self.at(a, y0 + 1) * (1.0 - fx) + self.at(b, y0 + 1) * fx) * fy
+        let at = |x, y| self.at(x, y, outside);
+        (at(a, y0) * (1.0 - fx) + at(b, y0) * fx) * (1.0 - fy) + (at(a, y0 + 1) * (1.0 - fx) + at(b, y0 + 1) * fx) * fy
     }
 
     /// Darkness wanted at a point of the wall. `inner`: where a ring starts.
     pub fn wanted(&self, p: &Placement, inner: f64, x: f64, y: f64) -> f64 {
-        if self.ink.is_empty() {
+        self.placed(p, inner).at(x, y)
+    }
+
+    pub fn placed(&self, p: &Placement, inner: f64) -> Placed<'_> {
+        let (s, c) = p.rotation.to_radians().sin_cos();
+        let k = self.w as f64 / p.width;
+        Placed { p: self, on: p.clone(), inner, s: s * k, c: c * k, outside: f64::from(u8::from(p.surround)) }
+    }
+}
+
+/// A picture on the wall, worked out as far as it is the same for every point.
+pub struct Placed<'a> {
+    p: &'a Picture,
+    on: Placement,
+    inner: f64,
+    s: f64,
+    c: f64,
+    outside: f64,
+}
+
+impl Placed<'_> {
+    #[inline]
+    pub fn at(&self, x: f64, y: f64) -> f64 {
+        if self.on.layout == Layout::Ring {
+            return self.round(x.hypot(y), self.turn(x, y));
+        }
+        if self.p.ink.is_empty() {
             return 0.0;
         }
-        let (w, h) = (self.w as f64, self.h as f64);
-        match p.layout {
-            Layout::Flat => {
-                let (s, c) = p.rotation.to_radians().sin_cos();
-                let (dx, dy) = (x - p.x, y - p.y);
-                let k = w / p.width;
-                self.sample(w / 2.0 + (dx * c + dy * s) * k, h / 2.0 - (dy * c - dx * s) * k, false)
-            }
-            Layout::Ring => {
-                let out = (x.hypot(y) - inner) / p.ring_height;
-                if out <= 0.0 {
-                    return 1.0;
-                }
-                // Clockwise from the top, so a strip reads from left to right.
-                let turn = (x.atan2(y) + p.rotation.to_radians()) / TAU * f64::from(p.ring_repeat);
-                let v = (1.0 - out) * h;
-                // The lowest row runs on down to the lamp.
-                self.sample(turn.rem_euclid(1.0) * w, v.min(h - 0.5), true)
-            }
+        let (dx, dy) = (x - self.on.x, y - self.on.y);
+        let (w, h) = (self.p.w as f64, self.p.h as f64);
+        let (px, py) = (dx * self.c + dy * self.s, dy * self.c - dx * self.s);
+        // What surrounds a round picture begins at its circle, not at the rectangle round it.
+        let (far, round) = (px * px + py * py, self.p.round);
+        if round > 0.0 && far >= (round + 0.5).powi(2) {
+            return self.outside;
         }
+        let ink = self.p.sample(w / 2.0 + px, h / 2.0 - py, false, self.outside);
+        if round > 0.0 && far > (round - 0.5).powi(2) { ink + (self.outside - ink) * (far.sqrt() - round + 0.5) } else { ink }
+    }
+
+    /// The column of a ring picture in the direction of a point.
+    pub fn turn(&self, x: f64, y: f64) -> f64 {
+        // Clockwise from the top, so a strip reads from left to right.
+        let turn = (x.atan2(y) + self.on.rotation.to_radians()) / TAU * f64::from(self.on.ring_repeat);
+        turn.rem_euclid(1.0) * self.p.w as f64
+    }
+
+    /// A ring picture `far` from the lamp's axis.
+    pub fn round(&self, far: f64, turn: f64) -> f64 {
+        let out = (far - self.inner) / self.on.ring_height;
+        if self.p.ink.is_empty() {
+            return 0.0;
+        }
+        if out <= 0.0 {
+            return 1.0;
+        }
+        // The lowest row runs on down to the lamp.
+        let h = self.p.h as f64;
+        self.p.sample(turn, ((1.0 - out) * h).min(h - 0.5), true, self.outside)
     }
 }
 
@@ -125,6 +170,8 @@ mod tests {
         assert!(p.wanted(&at, 0.0, 60.0, 70.0) > 0.99);
         assert!(p.wanted(&at, 0.0, 60.0, -30.0) < 0.01);
         assert!(p.wanted(&at, 0.0, 200.0, 70.0) < 0.01);
+        at.surround = true;
+        assert!(p.wanted(&at, 0.0, 200.0, 70.0) > 0.99 && p.wanted(&at, 0.0, 60.0, -30.0) < 0.01);
         // A quarter turn counter-clockwise brings it to the top left.
         at.rotation = 90.0;
         assert!(p.wanted(&at, 0.0, -40.0, 70.0) > 0.99);

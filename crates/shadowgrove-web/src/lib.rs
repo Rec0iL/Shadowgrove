@@ -68,6 +68,8 @@ struct PartHead<'a> {
     triangles: usize,
     size: [f64; 3],
     turn: [[f64; 4]; 3],
+    /// Printed inside the part before it.
+    inside: bool,
     fits: bool,
     closed: bool,
     /// Weight if printed solid, PLA.
@@ -85,7 +87,7 @@ fn describe(parts: &[Part], bed: [f64; 3]) -> (Value, Vec<u8>) {
             for i in p.mesh.triangles.iter().flatten() {
                 body.extend(i.to_le_bytes());
             }
-            let size = p.printed().bbox().1;
+            let size = p.size();
             PartHead {
                 name: &p.name,
                 file: &p.file,
@@ -95,6 +97,7 @@ fn describe(parts: &[Part], bed: [f64; 3]) -> (Value, Vec<u8>) {
                 triangles: p.mesh.triangles.len(),
                 size,
                 turn: p.turn,
+                inside: p.inside.is_some(),
                 fits: Part::fits(size, bed),
                 closed: p.mesh.is_closed(),
                 grams: p.mesh.volume() * 1.24e-3,
@@ -129,7 +132,7 @@ pub unsafe extern "C" fn draw_pattern(ptr: *mut u8, len: usize) -> u64 {
     match serde_json::from_slice::<Pattern>(&unsafe { take(ptr, len) }) {
         Ok(p) => {
             let pic = patterns::make(&p);
-            let a = answer(&json!({ "w": pic.w, "h": pic.h, "ring": p.kind.ring() }), &pic.to_bytes());
+            let a = answer(&json!({ "w": pic.w, "h": pic.h, "ring": p.kind.ring(), "round": pic.round }), &pic.to_bytes());
             STATE.with_borrow_mut(|s| s.picture = pic);
             a
         }
@@ -158,7 +161,7 @@ pub unsafe extern "C" fn build(what: u32, ptr: *mut u8, len: usize) -> u64 {
                 &s.shade
             }
             1 => {
-                s.base = base::build(&spec);
+                s.base = base::build(&spec, &s.picture);
                 &s.base
             }
             _ => {
@@ -170,7 +173,10 @@ pub unsafe extern "C" fn build(what: u32, ptr: *mut u8, len: usize) -> u64 {
         let a = answer(&json!({
             "parts": heads, "report": report, "spec": spec, "notes": notes,
             "least_half": base::least_half(&spec).ceil(),
-            "switch": { "angle": spec.switch_angle(), "z": spec.switch_z(), "from": spec.base_half() },
+            "switch": { "angle": spec.switch_angle(), "z": spec.switch_z(), "from": spec.switch_from() },
+            "steps": export::steps(&spec, s.base.iter().any(|p| p.file.starts_with("cover-picture"))),
+            "needs": export::needs(&spec),
+            "kit": base::kit(&spec),
         }), &body);
         s.spec = spec;
         a

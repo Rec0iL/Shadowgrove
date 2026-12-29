@@ -8,10 +8,10 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 use serde::Serialize;
 
 use crate::mesh::TriMesh;
-use crate::picture::Picture;
+use crate::picture::{Picture, Placed};
 use crate::raster::{Field, Ties};
-use crate::spec::{Layout, Mode, Power, Side, Spec};
-use crate::trace::outlines;
+use crate::spec::{Layout, Mode, OVER, Power, Spec};
+use crate::trace::{outlines, strip};
 use crate::{Group, Part};
 
 /// The picture disc of a ceiling lamp: closed rim, and play in the shade.
@@ -26,12 +26,15 @@ pub struct Report {
     pub islands: usize,
     pub loose: usize,
     pub crumbs: usize,
-    /// Bridges as they run on the shade.
+    /// Bars that share the weight of heavy pieces, and pieces still held by too little.
+    pub braces: usize,
+    pub weak: usize,
+    /// All bars as they run on the shade.
     pub bridges: Vec<[[f64; 3]; 2]>,
     /// Shares of the picture's dark area the lamp cannot show.
     pub behind_base: f64,
     pub out_of_reach: f64,
-    /// Outlines on the wall (unfolded round a corner): what the base covers, how far light reaches.
+    /// Outlines on the wall (a corner's two laid flat): what the base covers, how far light reaches.
     pub dead_zone: Vec<[f64; 2]>,
     pub reach: Vec<[f64; 2]>,
     pub shade_height: f64,
@@ -57,12 +60,6 @@ impl<'a> Shade<'a> {
         2.0 * self.s.half * self.s.half_angle().tan()
     }
 
-    /// Outward and sideways direction of flat side `k`; side 0 faces down.
-    fn axes(&self, k: u32) -> ([f64; 2], [f64; 2]) {
-        let a = -FRAC_PI_2 + f64::from(k) * 2.0 * self.s.half_angle();
-        ([a.cos(), a.sin()], [-a.sin(), a.cos()])
-    }
-
     /// The inside of the shade, `u` along it (counter-clockwise from the front) and `v` up.
     fn surface(&self, u: f64, v: f64) -> [f64; 3] {
         let d = self.s.half;
@@ -72,13 +69,12 @@ impl<'a> Shade<'a> {
         }
         let side = self.side();
         let k = (u / side).floor().clamp(0.0, f64::from(self.s.sides) - 1.0);
-        let (n, t) = self.axes(k as u32);
+        let (n, t) = self.s.axes(k as u32);
         let x = u - (k + 0.5) * side;
         [n[0] * d + t[0] * x, n[1] * d + t[1] * x, v]
     }
 
-    /// Where the ray through `p` lands: on the wall or ceiling as seen by someone looking at it;
-    /// a second wall is folded flat beside the first.
+    /// Where the ray through `p` lands: on the wall or ceiling as seen by someone looking at it.
     pub fn lands(&self, p: [f64; 3]) -> Option<[f64; 2]> {
         let h = self.s.led_height;
         let up = p[2] - h;
@@ -87,24 +83,8 @@ impl<'a> Shade<'a> {
             // Seen from below, left and right change places.
             return (up > 1e-6).then(|| [-p[0] * k, p[1] * k]);
         }
-        let wall = if up < -1e-6 { h / -up } else { f64::INFINITY };
-        if self.s.mode == Mode::Corner {
-            let way = if self.s.corner_side == Side::Right { 1.0 } else { -1.0 };
-            let k = self.s.corner / (p[0] * way);
-            if p[0] * way > 1e-9 && k < wall {
-                return Some([way * (self.s.corner + h + up * k), p[1] * k]);
-            }
-        }
-        wall.is_finite().then(|| [p[0] * wall, p[1] * wall])
-    }
-
-    /// Distance from the axis in units where the shade's inside is at `half`.
-    fn apothem(&self, x: f64, y: f64) -> f64 {
-        if self.s.round() {
-            x.hypot(y)
-        } else {
-            (0..self.s.sides).map(|k| self.axes(k).0).map(|n| x * n[0] + y * n[1]).fold(f64::NEG_INFINITY, f64::max)
-        }
+        let k = h / -up;
+        (up < -1e-6).then(|| self.s.seen(p[0] * k, p[1] * k))
     }
 
     /// Radius on the wall where a ring picture has its ground.
@@ -113,59 +93,112 @@ impl<'a> Shade<'a> {
         if s.mode == Mode::Ceiling {
             (s.half - DISC_PLAY - RIM) * (s.ceiling - s.led_height) / (s.disc_height - s.led_height)
         } else {
-            s.half / s.half_angle().cos() * s.led_height / (s.led_height - s.strip())
+            s.seen(s.half / s.half_angle().cos() * s.led_height / (s.led_height - s.strip()), 0.0)[0]
         }
     }
 
-    fn wanted(&self, at: Option<[f64; 2]>, ground: f64) -> f64 {
+    fn wanted(&self, picture: &Placed, at: Option<[f64; 2]>, ground: f64) -> f64 {
         let Some([x, y]) = at else { return 0.0 };
         if self.s.mode == Mode::Ceiling && self.s.placement.layout == Layout::Ring {
             // Looking up from below: the ground runs along the rim, everything grows inwards.
             let r = x.hypot(y).max(1e-9);
             let k = (2.0 * ground - r).max(0.0) / r;
-            return self.p.wanted(&self.s.placement, ground, -x * k, y * k);
+            return picture.at(-x * k, y * k);
         }
-        self.p.wanted(&self.s.placement, ground, x, y)
+        picture.at(x, y)
     }
 
     /// Tallest the shade may get.
     fn limit(&self) -> f64 {
-        let s = self.s;
-        // In a corner the rays level with the light still meet the second wall.
-        if s.mode == Mode::Corner { s.led_height } else { (s.led_height * s.reach).max(s.strip() + 2.0) }
+        (self.s.led_height * self.s.reach).max(self.s.strip() + 2.0)
     }
 
     /// Openings the switch and the USB plug need at the shade's lower edge: middle, half width,
     /// top of the straight part.
     fn notches(&self) -> Vec<(f64, f64, f64)> {
         let s = self.s;
+        if s.cornered() {
+            // Both in the tips: where the shade begins, half way round and where it ends.
+            let tip = |up: bool| if up { vec![0.5] } else { vec![0.0, 1.0] };
+            let at = |up: bool, r: f64, z: f64| tip(up).into_iter().map(move |t| (t * self.around(), r, z));
+            let usb = s.power == Power::UsbC;
+            let plug = usb.then(|| at(false, 7.0, s.usb_z())).into_iter().flatten();
+            return at(usb, s.switch_head / 2.0 + 0.9, s.switch_z()).chain(plug).collect();
+        }
         let at = |k: u32, angle: f64| {
             if s.round() { (angle - FRAC_PI_2).rem_euclid(TAU) * s.half } else { (f64::from(k) + 0.5) * self.side() }
         };
         let mut n = vec![(at(s.switch_side(), s.switch_angle()), s.switch_head / 2.0 + 0.9, s.switch_z())];
         if s.power == Power::UsbC {
-            n.push((at(0, -FRAC_PI_2), 7.0, crate::base::USB_Z));
+            n.push((at(0, -FRAC_PI_2), 7.0, s.usb_z()));
         }
         n
+    }
+
+    /// How far `u` is from the nearest corner; a round shade has its posts at the slanted quarters.
+    fn to_corner(&self, u: f64) -> f64 {
+        let (pitch, first) = if self.s.round() { (self.around() / 4.0, self.around() / 8.0) } else { (self.side(), 0.0) };
+        let k = (u - first) / pitch;
+        (k - k.round()).abs() * pitch
+    }
+
+    /// Whether posts carry the upper band of a blacked-out shade. In solid shadow it mostly needs
+    /// none: where it does, bridges are added like for any other piece.
+    fn posts(&self) -> bool {
+        self.s.blacked_out() && !(self.s.placement.surround && self.s.bridges)
+    }
+
+    /// Rows of a band that hold the rest: the foot, and on posts the upper band as well.
+    fn held(&self, f: &Field) -> impl Fn(usize) -> bool + Copy + use<> {
+        let foot = (self.s.strip() / f.dy) as usize;
+        let above = if self.posts() { (self.limit() / f.dy) as usize } else { usize::MAX };
+        move |row| row <= foot || row > above
     }
 
     fn band(&self, from: f64, to: f64, wraps: bool) -> Field {
         let s = self.s;
         let strip = s.strip();
-        let nu = ((to - from) / s.cell).round().max(8.0) as usize;
-        let nv = ((self.limit() / s.cell).ceil() as usize).max(8);
-        let (dx, dy) = ((to - from) / nu as f64, self.limit() / nv as f64);
+        // A shade in one piece has a column in every corner.
+        let sides = if wraps { s.sides.max(1) as usize } else { 1 };
+        let nu = ((to - from) / sides as f64 / s.cell).round().max(8.0) as usize * sides;
+        let limit = self.limit();
+        let high = if s.blacked_out() { s.led_height + OVER } else { limit };
+        let nv = ((high / s.cell).ceil() as usize).max(8);
+        let (dx, dy) = ((to - from) / nu as f64, high / nv as f64);
         let ground = self.ground();
+        let posts = self.posts();
         let mut f = Field { w: nu + 1, h: nv + 1, dx, dy, v: Vec::with_capacity((nu + 1) * (nv + 1)), wraps };
-        let margin = ((s.min_width + s.bridge_width) / dy).ceil() as usize + 2;
+        let margin = ((s.min_width + s.bridge_width) * s.wide() / dy).ceil() as usize + 2;
+        let picture = self.p.placed(&s.placement, ground);
+        // The far edge belongs to this side, not to the next one.
+        let along: Vec<f64> = (0..=nu).map(|i| (from + i as f64 * dx).min(to - 1e-9)).collect();
+        let foot: Vec<[f64; 3]> = along.iter().map(|&u| self.surface(u, 0.0)).collect();
+        // Posts carry the band above: a bridge on both sides of each corner.
+        let post: Vec<f64> = along
+            .iter()
+            .map(|&u| if posts { (0.5 + (s.bridge_width - self.to_corner(u)) / dx).clamp(0.0, 1.0) } else { 0.0 })
+            .collect();
+        // Up a ring picture every column stays in its direction.
+        let ring = s.mode != Mode::Ceiling && s.placement.layout == Layout::Ring;
+        let turn: Vec<f64> = if ring { foot.iter().map(|p| picture.turn(p[0], p[1])).collect() } else { Vec::new() };
         let mut top = 0;
         for j in 0..=nv {
             let v = j as f64 * dy;
-            let mut any = v <= strip;
+            let closed = v <= strip || s.blacked_out() && v > limit;
+            let mut any = closed;
+            // How much further away than the shade the wall is.
+            let k = s.led_height / (s.led_height - v);
             for i in 0..=nu {
-                // The far edge belongs to this side, not to the next one.
-                let u = (from + i as f64 * dx).min(to - 1e-9);
-                let ink = if v <= strip { 1.0 } else { self.wanted(self.lands(self.surface(u, v)), ground) };
+                let [x, y, _] = foot[i];
+                let ink = if closed {
+                    1.0
+                } else if ring && v < s.led_height - 1e-6 {
+                    let [x, y] = s.seen(x * k, y * k);
+                    picture.round(x.hypot(y), turn[i])
+                } else {
+                    self.wanted(&picture, self.lands([x, y, v]), ground)
+                };
+                let ink = ink.max(post[i]);
                 any |= ink > 0.5;
                 f.v.push(ink as f32);
             }
@@ -183,9 +216,18 @@ impl<'a> Shade<'a> {
         for (u, r, z) in self.notches() {
             let mid = (u - from) / f.dx;
             for j in 0..((z + r) / f.dy) as usize + 2 {
-                let up = (j as f64 * f.dy - z).max(0.0);
-                for i in 0..f.w {
-                    let d = ((i as f64 - mid) * f.dx).hypot(up) - r;
+                let up = j as f64 * f.dy - z;
+                // Beyond the opening nothing changes.
+                let reach = r * self.s.wide() / f.dx + 1.0;
+                for i in (mid - reach).max(0.0) as usize..((mid + reach).max(0.0) as usize + 1).min(f.w) {
+                    let mut side = (i as f64 - mid) * f.dx;
+                    let mut up = up;
+                    if self.s.cornered() {
+                        // Seen along the tip: the side runs away at a slant, and the wall with it.
+                        side /= self.s.wide();
+                        up += side.abs();
+                    }
+                    let d = side.hypot(up.max(0.0)) - r;
                     let v = &mut f.v[j.min(f.h - 1) * f.w + i];
                     *v = v.min((0.5 + d / f.dx).clamp(0.0, 1.0) as f32);
                 }
@@ -193,11 +235,17 @@ impl<'a> Shade<'a> {
         }
     }
 
+    /// Width of a bridge on the flat band. Folded round a corner it is pushed askew, and lines that
+    /// run the wrong way get narrower by a third.
+    fn bar(&self) -> f64 {
+        self.s.bridge_width * self.s.wide()
+    }
+
     /// Thin lines thickened, loose bits tied. What still hangs loose comes back as its own field.
     fn settle(&self, f: &mut Field, anchored: impl Fn(usize) -> bool + Copy) -> (Ties, Option<Field>) {
-        f.thicken(self.s.min_width);
+        f.thicken(self.s.min_width * self.s.wide());
         f.close_seam();
-        let ties = f.tie(anchored, CRUMB, self.s.bridges.then_some(self.s.bridge_width));
+        let ties = f.tie(anchored, CRUMB, self.s.bridges.then_some(self.bar()));
         if ties.loose == 0 {
             return (ties, None);
         }
@@ -235,31 +283,31 @@ impl<'a> Shade<'a> {
         }
         let k = wall * fold;
         let z = h + (level - h) * k;
+        let over = if s.cornered() { p[0].abs() * k } else { 0.0 };
         // The closed band below is stretched so its lower edge stays flat.
-        [p[0] * k, p[1] * k, if v < strip { z * v / strip } else { z }]
+        [p[0] * k, p[1] * k, if v < strip { z * v / strip } else { z } + over]
     }
 
     fn solid(&self, f: &Field, from: f64, whole: bool) -> TriMesh {
-        let mut loops = outlines(f);
-        for p in loops.iter_mut().flatten() {
-            p[0] += from;
-        }
-        let mut m = TriMesh::prism(&loops);
+        // Cut where it bends, before there are triangles: long ones would fall to splinters.
+        let nu = f.w - 1;
+        let n = match self.s.sides {
+            _ if !whole => 1,
+            0 => (if self.s.cell > 0.25 { 96 } else { 180 }).min(nu / 2),
+            n => n as usize,
+        };
+        let at: Vec<usize> = (0..=n).map(|k| (k * nu + n / 2) / n).collect();
+        let strips: Vec<_> = at.windows(2).map(|c| strip(f, c[0], c[1])).collect();
+        let mut m = TriMesh::strips(&strips, &at.iter().map(|&i| i as f64 * f.dx).collect::<Vec<_>>());
         if m.triangles.is_empty() {
             return m;
         }
+        m.map(|p| [p[0] + from, p[1], p[2]]);
         let folds = self.folds();
         if self.s.hidden > 0.0 {
             m.cut(|p| p[0] / folds.du);
             m.cut(|p| p[1] / folds.dv);
             m.cut(|p| p[0] / folds.du + p[1] / folds.dv);
-        }
-        if self.s.round() {
-            let step = self.around() / if self.s.cell > 0.25 { 96.0 } else { 180.0 };
-            m.cut(|p| p[0] / step);
-        } else if whole {
-            let side = self.side();
-            m.cut(|p| p[0] / side);
         }
         if whole {
             m.join_ends(self.around());
@@ -287,12 +335,29 @@ impl<'a> Shade<'a> {
             (0..s.sides).map(|k| (f64::from(k) * self.side(), f64::from(k + 1) * self.side())).collect()
         };
         let whole = s.standing();
-        let mut parts = Vec::new();
-        for (k, &(from, to)) in pieces.iter().enumerate() {
+        // Each side is printed in one piece; what it carries is then weighed on the glued shade.
+        let mut sides: Vec<(Field, Ties, Option<Field>)> = Vec::new();
+        for &(from, to) in &pieces {
             let mut f = self.band(from, to, whole);
-            let rows = (s.strip() / f.dy) as usize;
-            let w = f.w;
-            let (ties, loose) = self.settle(&mut f, |i| i / w <= rows);
+            let (w, held) = (f.w, self.held(&f));
+            let (ties, loose) = self.settle(&mut f, |i| held(i / w));
+            sides.push((f, ties, loose));
+        }
+        if s.bridges {
+            let mut all = Field::joined(&sides.iter().map(|x| &x.0).collect::<Vec<_>>());
+            let (w, side, held) = (all.w, sides[0].0.w - 1, self.held(&all));
+            let (bars, weak) = all.brace(|i| held(i / w), side, self.bar(), s.thickness, whole);
+            (report.braces, report.weak) = (bars.len(), weak);
+            for bar in bars {
+                let k = (bar[0][0].min(bar[1][0]) as usize / side).min(sides.len() - 1);
+                let [a, b] = bar.map(|p| [p[0] - (k * side) as f64, p[1]]);
+                let (f, ties, _) = &mut sides[k];
+                f.rooted_bar(a, b, self.bar());
+                ties.bars.push([a, b].map(|p| [p[0] * f.dx, p[1] * f.dy]));
+            }
+        }
+        let mut parts = Vec::new();
+        for (k, (&(from, _), (mut f, ties, loose))) in pieces.iter().zip(sides).enumerate() {
             let folds = self.folds();
             report.islands += ties.islands;
             report.loose += ties.loose;
@@ -305,19 +370,22 @@ impl<'a> Shade<'a> {
             let (name, file, turn) = if whole {
                 ("Shade".to_string(), "shade".to_string(), IDENTITY)
             } else {
-                let (n, t) = self.axes(k as u32);
+                let (n, t) = self.s.axes(k as u32);
                 // Outer face on the bed: the mitred edges then lean inwards.
+                // A corner's sides are slanted: turned by half of that they need the smallest bed.
+                let slant = if s.cornered() { (t[0] * n[0].signum()).atan() / 2.0 } else { 0.0 };
+                let (sin, cos) = slant.sin_cos();
                 let turn = [
-                    [-t[0], -t[1], 0.0, 0.0],
-                    [0.0, 0.0, 1.0, 0.0],
+                    [-t[0] * cos, -t[1] * cos, -sin, 0.0],
+                    [-t[0] * sin, -t[1] * sin, cos, 0.0],
                     [-n[0], -n[1], 0.0, s.half + s.thickness],
                 ];
                 (format!("Side {}", k + 1), format!("side-{}", k + 1), turn)
             };
-            parts.push(Part { name, file, group: Group::Shade, count: 1, mesh, turn });
+            parts.push(Part { name, file, group: Group::Shade, count: 1, mesh, turn, inside: None });
             if let Some(l) = loose {
                 let mesh = self.solid(&l, from, whole);
-                parts.push(Part { name: "Loose".into(), file: "loose".into(), group: Group::Loose, count: 0, mesh, turn: IDENTITY });
+                parts.push(Part { name: "Loose".into(), file: "loose".into(), group: Group::Loose, count: 0, mesh, turn: IDENTITY, inside: None });
             }
         }
         parts
@@ -332,35 +400,39 @@ impl<'a> Shade<'a> {
         let d = 2.0 * span / n as f64;
         let place = |i: usize| i as f64 * d - span;
         let ground = self.ground();
-        let mut f = Field { w: n + 1, h: n + 1, dx: d, dy: d, v: Vec::with_capacity((n + 1) * (n + 1)), wraps: false };
-        for j in 0..=n {
-            for i in 0..=n {
-                let (x, y) = (place(i), place(j));
-                let a = self.apothem(x, y) - edge;
-                f.v.push(if a > -RIM { 1.0 } else { self.wanted(self.lands([x, y, s.disc_height]), ground) as f32 });
-            }
+        let picture = self.p.placed(&s.placement, ground);
+        let normals: Vec<[f64; 2]> = (0..s.sides).map(|k| s.axes(k).0).collect();
+        let apothem = |x: f64, y: f64| {
+            if s.round() { x.hypot(y) } else { normals.iter().map(|n| x * n[0] + y * n[1]).fold(f64::NEG_INFINITY, f64::max) }
+        };
+        let w = n + 1;
+        // How far each node is past the disc's edge.
+        let past: Vec<f64> = (0..w * w).map(|i| apothem(place(i % w), place(i / w)) - edge).collect();
+        let ink = |i: usize| self.wanted(&picture, self.lands([place(i % w), place(i / w), s.disc_height]), ground);
+        let v = (0..w * w).map(|i| if past[i] > -RIM { 1.0 } else { ink(i) as f32 }).collect();
+        let mut f = Field { w, h: w, dx: d, dy: d, v, wraps: false };
+        let rim = |i: usize| past[i] > -RIM;
+        let (mut ties, loose) = self.settle(&mut f, rim);
+        if s.bridges {
+            let (bars, weak) = f.brace(rim, w, s.bridge_width, s.thickness, false);
+            (report.braces, report.weak) = (bars.len(), weak);
+            ties.bars.extend(bars.iter().map(|b| b.map(|p| p.map(|v| v * d))));
         }
-        let w = f.w;
-        let (ties, loose) = self.settle(&mut f, |i| self.apothem(place(i % w), place(i / w)) - edge > -RIM);
         report.islands = ties.islands;
         report.loose = ties.loose;
         report.crumbs = ties.crumbs;
         report.bridges =
             ties.bars.iter().map(|b| b.map(|p| [p[0] - span, p[1] - span, s.disc_height + s.thickness / 2.0])).collect();
         report.shade_height = s.disc_height + s.thickness;
-        for j in 0..=n {
-            for i in 0..=n {
-                let a = self.apothem(place(i), place(j)) - edge;
-                let v = &mut f.v[j * w + i];
-                *v = v.min((0.5 - a / d).clamp(0.0, 1.0) as f32);
-            }
+        for (v, a) in f.v.iter_mut().zip(&past) {
+            *v = v.min((0.5 - a / d).clamp(0.0, 1.0) as f32);
         }
         let solid = |f: &Field| {
             let mut m = TriMesh::prism(&outlines(f));
             m.map(|[x, y, t]| {
                 let (x, y) = (x - span, y - span);
                 let up = s.disc_height + t * s.thickness;
-                let k = if self.apothem(x, y) - edge > -RIM / 2.0 {
+                let k = if apothem(x, y) - edge > -RIM / 2.0 {
                     1.0
                 } else {
                     (up - s.led_height) / (s.disc_height - s.led_height)
@@ -377,6 +449,7 @@ impl<'a> Shade<'a> {
             count,
             mesh,
             turn: IDENTITY,
+            inside: None,
         };
         let mut parts = vec![part("Picture disc", "picture-disc", Group::Shade, 1, solid(&f))];
         if let Some(l) = loose {
@@ -403,11 +476,20 @@ impl<'a> Shade<'a> {
             report.reach = ring(s.disc_height, s.half - DISC_PLAY - RIM);
         } else {
             report.dead_zone = ring(s.strip(), s.half);
-            report.reach = ring(if s.mode == Mode::Corner { s.led_height * 0.95 } else { limit }, s.half);
+            report.reach = ring(limit, s.half);
+            if s.cornered() {
+                // An LED does not light what is behind it.
+                for p in &mut report.reach {
+                    let far = s.unseen(p[0], p[1]);
+                    let k = (s.led_height / far[0].abs().max(1e-9)).min(1.0);
+                    *p = s.seen(far[0] * k, far[1] * k);
+                }
+            }
         }
         if s.placement.layout == Layout::Ring || self.p.ink.is_empty() {
             return;
         }
+        let picture = self.p.placed(&s.placement, 0.0);
         let p = &s.placement;
         let high = p.width * self.p.h as f64 / self.p.w as f64;
         let (sin, cos) = p.rotation.to_radians().sin_cos();
@@ -417,25 +499,21 @@ impl<'a> Shade<'a> {
             let (a, b) = ((f64::from(i % n) + 0.5) / f64::from(n) - 0.5, (f64::from(i / n) + 0.5) / f64::from(n) - 0.5);
             let (dx, dy) = (a * p.width, b * high);
             let (x, y) = (p.x + dx * cos - dy * sin, p.y + dx * sin + dy * cos);
-            if self.p.wanted(p, 0.0, x, y) <= 0.5 {
+            let outside = self.p.round > 0.0 && a.hypot(b * high / p.width) * self.p.w as f64 > self.p.round;
+            if outside || picture.at(x, y) <= 0.5 {
                 continue;
             }
             all += 1;
             if ceiling {
                 let k = (s.disc_height - s.led_height) / (s.ceiling - s.led_height);
-                out += u32::from(self.apothem(-x * k, y * k) > s.half - DISC_PLAY - RIM);
+                out += u32::from(self.s.apothem(-x * k, y * k) > s.half - DISC_PLAY - RIM);
                 continue;
             }
-            let way = if s.corner_side == Side::Right { 1.0 } else { -1.0 };
-            let (wx, wz) = if s.mode == Mode::Corner && x * way > s.corner {
-                (s.corner * way, x * way - s.corner)
-            } else {
-                (x, 0.0)
-            };
-            let k = s.half / self.apothem(wx, y).max(1e-9);
-            let z = if k >= 1.0 { 0.0 } else { s.led_height + (wz - s.led_height) * k };
+            let [x, y] = s.unseen(x, y);
+            let k = s.half / self.s.apothem(x, y).max(1e-9);
+            let z = if k >= 1.0 { 0.0 } else { s.led_height * (1.0 - k) };
             hidden += u32::from(z < s.strip());
-            out += u32::from(z > limit);
+            out += u32::from(z > limit || s.cornered() && x.abs() > s.led_height);
         }
         if all > 0 {
             report.behind_base = f64::from(hidden) / f64::from(all);

@@ -57,7 +57,7 @@ async function run(m: any): Promise<{ result: unknown; hand?: Transferable[] }> 
     side ??= start();
     const x = await side;
     const { head, body } = read(x, x.draw_pattern(...text(x, JSON.stringify(m.pattern))));
-    return { result: { w: head.w, h: head.h, data: body }, hand: [body.buffer] };
+    return { result: { w: head.w, h: head.h, round: head.round, data: body }, hand: [body.buffer] };
   }
   const x = await main;
   switch (m.do) {
@@ -68,7 +68,7 @@ async function run(m: any): Promise<{ result: unknown; hand?: Transferable[] }> 
     }
     case 'pattern': {
       const { head, body } = read(x, x.draw_pattern(...text(x, JSON.stringify(m.pattern))));
-      return { result: { w: head.w, h: head.h, data: body }, hand: [body.buffer] };
+      return { result: { w: head.w, h: head.h, round: head.round, data: body }, hand: [body.buffer] };
     }
     case 'build': {
       const { head, body } = read(x, x.build(WHAT[m.what as keyof typeof WHAT], ...text(x, JSON.stringify(m.spec))));

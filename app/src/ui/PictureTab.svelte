@@ -53,7 +53,7 @@
     const w = Math.round(ink.h * 1.35);
     const data = new Uint8Array(w * ink.h);
     for (let y = 0; y < ink.h; y++) data.set(ink.data.subarray(y * ink.w + 900, y * ink.w + 900 + w), y * w);
-    return { w, h: ink.h, data };
+    return { w, h: ink.h, data, round: 0 };
   }
 
   function take(files: FileList | null | undefined) {
@@ -137,27 +137,38 @@
       <Icon name="dice" /> Another one
     </button>
   </div>
-{:else}
-  <Choice
-    label="Arrangement"
-    value={s.placement.layout}
-    options={[
-      { value: 'flat', label: 'One picture' },
-      { value: 'ring', label: 'Ring round the lamp' },
-    ]}
-    onpick={(v) => {
-      s.placement.layout = v;
-      studio.changed();
-    }}
-  />
-  <Toggle
-    label="Swap light and dark"
-    checked={s.placement.invert}
-    onpick={(v) => {
-      s.placement.invert = v;
-      studio.changed();
-    }}
-  />
+{/if}
+
+<Choice
+  label="Arrangement"
+  value={s.placement.layout}
+  options={[
+    { value: 'flat', label: 'One picture' },
+    { value: 'ring', label: 'Ring round the lamp' },
+  ]}
+  onpick={(v) => {
+    s.placement.layout = v;
+    studio.changed();
+  }}
+/>
+<Toggle
+  label="Swap light and dark"
+  checked={s.placement.invert}
+  onpick={(v) => {
+    s.placement.invert = v;
+    studio.changed();
+  }}
+/>
+<Toggle
+  label="Darken around the picture"
+  hint="Everything outside the picture becomes shadow. The shade goes on up past the light."
+  checked={s.placement.surround}
+  onpick={(v) => {
+    s.placement.surround = v;
+    studio.changed();
+  }}
+/>
+{#if src.type === 'image'}
   <Slider label="Shadow starts at" unit=" %" min={5} max={95} show={(v) => v * 100} read={(v) => v / 100} bind:value={s.placement.threshold} onchange={change} />
   <Slider label="Smooth the outline" min={0} max={20} bind:value={s.placement.smooth} onchange={change} />
 {/if}

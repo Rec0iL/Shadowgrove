@@ -7,6 +7,8 @@
   import Slider from './Slider.svelte';
   import Toggle from './Toggle.svelte';
 
+  let { onneeds }: { onneeds: () => void } = $props();
+
   const s = $derived(studio.spec);
   const change = (live: boolean) => studio.changed(live);
   const shade = $derived((studio.shade?.parts ?? []).filter((p) => p.group !== 'loose'));
@@ -59,6 +61,7 @@
       ? 'Some bits of the shade would fall off. Turn bridges on first.'
       : 'A ZIP with 3MF and STL files, a shopping list, wiring and assembly steps.'}
   </p>
+  <button class="button" disabled={!studio.shade || !studio.base} onclick={onneeds}><Icon name="list" /> What you need</button>
 </div>
 
 {@render list('Shade', shade, 'shade')}
@@ -66,7 +69,7 @@
 
 <section>
   <h3>Bridges and thin lines</h3>
-  <Toggle label="Add bridges to loose bits" checked={s.bridges} onpick={(v) => set(() => (s.bridges = v))} />
+  <Toggle label="Add bridges" hint="Loose bits are tied to the rest. A heavy piece gets as many bars as its weight needs." checked={s.bridges} onpick={(v) => set(() => (s.bridges = v))} />
   <Slider label="Width of a bridge" unit=" mm" step={0.1} min={0.4} max={3} bind:value={s.bridge_width} onchange={change} />
   <Slider label="Thinnest line" unit=" mm" step={0.1} min={0.4} max={2} bind:value={s.min_width} onchange={change} hint="Anything thinner in the picture is made this wide. Twice the nozzle is a good start." />
 </section>
@@ -76,7 +79,7 @@
     <h3>Test print</h3>
     <button class="button small" disabled={!!getting} onclick={() => get('test')}><Icon name="down" size={16} /> STL</button>
   </header>
-  <p class="note">A small plate that shows what your printer needs. Then pick what fitted:</p>
+  <p class="note">A small plate that shows what your printer needs. Signs on it say where to try the button, a magnet and the LED. Then pick what fitted:</p>
   <Choice
     label="Holes with this many dots fit"
     value={s.clearance}

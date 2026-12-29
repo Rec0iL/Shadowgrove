@@ -4,3 +4,5 @@ app/dist/
 app/src/lib/engine.wasm
 .claude/
 tasks/
+# Name and address for the Impressum: see app/vite.config.ts
+legal.local.json

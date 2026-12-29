@@ -3,8 +3,10 @@
 use std::fmt::Write as _;
 use std::io::{Cursor, Error, Result, Write as _};
 
+use serde::Serialize;
+
 use crate::mesh::TriMesh;
-use crate::spec::{Mode, Power, Spec};
+use crate::spec::{CoverPicture, Mode, Power, Spec};
 use crate::{Group, Part, base};
 
 pub fn stl(m: &TriMesh) -> Vec<u8> {
@@ -49,27 +51,31 @@ fn zipped(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
     Ok(zip.finish().map_err(Error::other)?.into_inner())
 }
 
-/// All parts side by side, one object each; the slicer spreads them over its beds.
+/// All parts side by side, one object each; the slicer spreads them over its beds. Parts printed
+/// inside another are one object with it, so each can get a filament of its own.
 pub fn threemf(parts: &[&Part]) -> Result<Vec<u8>> {
     let mut x = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n <metadata name=\"Application\">Shadowgrove</metadata>\n <resources>\n",
     );
     let mut items = String::new();
     let mut at = 0.0;
-    for (i, p) in parts.iter().enumerate() {
-        let m = p.printed();
-        // Names are the engine's own: nothing in them needs escaping.
-        let _ = writeln!(x, "  <object id=\"{}\" type=\"model\" name=\"{}\"><mesh><vertices>", i + 1, p.name);
-        for v in &m.positions {
-            let _ = writeln!(x, "<vertex x=\"{:.5}\" y=\"{:.5}\" z=\"{:.5}\"/>", v[0], v[1], v[2]);
+    let mut id = 0;
+    for group in parts.chunk_by(|_, next| next.inside.is_some()) {
+        let first = id + 1;
+        for p in group {
+            id += 1;
+            mesh_object(&mut x, id, p);
         }
-        x.push_str("</vertices><triangles>\n");
-        for t in &m.triangles {
-            let _ = writeln!(x, "<triangle v1=\"{}\" v2=\"{}\" v3=\"{}\"/>", t[0], t[1], t[2]);
+        if group.len() > 1 {
+            id += 1;
+            let _ = write!(x, "  <object id=\"{id}\" type=\"model\" name=\"{}\"><components>", group[0].name);
+            for part in first..id {
+                let _ = write!(x, "<component objectid=\"{part}\"/>");
+            }
+            x.push_str("</components></object>\n");
         }
-        x.push_str("</triangles></mesh></object>\n");
-        let _ = writeln!(items, "  <item objectid=\"{}\" transform=\"1 0 0 0 1 0 0 0 1 {at:.3} 0 0\"/>", i + 1);
-        at += m.bbox().1[0] + 6.0;
+        let _ = writeln!(items, "  <item objectid=\"{id}\" transform=\"1 0 0 0 1 0 0 0 1 {at:.3} 0 0\"/>");
+        at += group[0].printed().bbox().1[0] + 6.0;
     }
     let _ = write!(x, " </resources>\n <build>\n{items} </build>\n</model>\n");
     zipped(&[
@@ -77,6 +83,20 @@ pub fn threemf(parts: &[&Part]) -> Result<Vec<u8>> {
         ("_rels/.rels".into(), RELS.into()),
         ("3D/3dmodel.model".into(), x.into_bytes()),
     ])
+}
+
+fn mesh_object(x: &mut String, id: usize, p: &Part) {
+    let m = p.printed();
+    // Names are the engine's own: nothing in them needs escaping.
+    let _ = writeln!(x, "  <object id=\"{id}\" type=\"model\" name=\"{}\"><mesh><vertices>", p.name);
+    for v in &m.positions {
+        let _ = writeln!(x, "<vertex x=\"{:.5}\" y=\"{:.5}\" z=\"{:.5}\"/>", v[0], v[1], v[2]);
+    }
+    x.push_str("</vertices><triangles>\n");
+    for t in &m.triangles {
+        let _ = writeln!(x, "<triangle v1=\"{}\" v2=\"{}\" v3=\"{}\"/>", t[0], t[1], t[2]);
+    }
+    x.push_str("</triangles></mesh></object>\n");
 }
 
 /// Everything in one ZIP: base and shade as 3MF, each part as STL, and how it goes together.
@@ -94,11 +114,143 @@ pub fn bundle(s: &Spec, parts: &[&Part]) -> Result<Vec<u8>> {
     zipped(&files)
 }
 
+/// Something to buy. The page has a sketch for each `id`.
+#[derive(Debug, Clone, Serialize)]
+pub struct Need {
+    pub id: &'static str,
+    pub count: u32,
+    pub name: String,
+    pub text: String,
+}
+
+/// What this lamp needs besides the printed parts.
+pub fn needs(s: &Spec) -> Vec<Need> {
+    let kit = base::kit(s);
+    let mut all = Vec::new();
+    let mut add = |id, count, name: String, text: String| all.push(Need { id, count, name, text });
+    add("led", 1, format!("Wide-angle LED, {:.0} mm", s.led_d), "\"Straw hat\" type, 120 degrees or more, warm white, clear and not frosted. A normal narrow LED does not light the shade. The smaller its yellow spot, the sharper the shadow.".into());
+    add("switch", 1, format!("Push button for a {:.0} mm hole", s.switch_hole), format!("Latching: it stays on when pressed. Head up to {:.0} mm wide; with its wires it has {:.0} mm of room inside.", s.switch_head, kit.deep.floor()));
+    if s.tubed() {
+        add("tube", 1, format!("Clear tube, {} x {} mm, {} mm long", s.tube_outer, s.tube_inner, s.tube_length), "Outside and inside diameter. Acrylic, or any other clear, colourless tube, with both ends cut square. Scratches show in the shadow.".into());
+    }
+    match s.power {
+        Power::Battery => {
+            add("holder", 1, "Holder for 2x AA, with wires".into(), "Cells side by side, open on one side. At most 60 x 33 x 16 mm.".into());
+            add("cells", 2, "AA cell".into(), "1.5 V each, or rechargeable ones with a little less light.".into());
+        }
+        Power::UsbC => {
+            add("usb", 1, "USB-C socket board".into(), "Up to 19 mm wide and 17 mm long, with the two 5.1 kOhm resistors already on it. Any 5 V charger will do.".into());
+            add("resistor", 1, "Resistor, 100 to 150 Ohm".into(), "A quarter watt is enough. Without it the LED burns out.".into());
+        }
+    }
+    if s.magnets {
+        let n = kit.magnets.len() as u32;
+        add("magnets", 2 * n, format!("Magnet, {:.0} x {:.0} mm", s.magnet_d, s.magnet_h), format!("Round and flat: {n} for the base and {n} for each shade."));
+    }
+    if s.mode != Mode::Ceiling {
+        add("screws", 2, "Wall screw".into(), if s.cornered() {
+            format!("Shaft up to 4 mm, head 5 to 8 mm wide. One in each wall, level, {:.0} mm from the corner.", kit.hook[0])
+        } else {
+            format!("Shaft up to 4 mm, head 5 to 8 mm wide. Level, {:.0} mm apart.", 2.0 * kit.hook[0])
+        });
+    }
+    add("wire", 1, "Thin wire, heat-shrink tube, glue".into(), "About half a metre of two-core wire. Superglue for the magnets and the printed parts.".into());
+    all
+}
+
+/// One step of putting the lamp together. The page shows a step by its `id`.
+#[derive(Debug, Clone, Serialize)]
+pub struct Step {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub text: String,
+}
+
+/// How this lamp goes together. `inlay`: its cover shows the picture.
+///
+/// The cover's hole only fits the stem: it has to be on the stem before the light is.
+pub fn steps(s: &Spec, inlay: bool) -> Vec<Step> {
+    let ceiling = s.mode == Mode::Ceiling;
+    let battery = s.power == Power::Battery;
+    let mut all = Vec::new();
+    let mut add = |id, title, text: &str| all.push(Step { id, title, text: text.into() });
+    if s.cornered() {
+        add("halves", "Glue the base together", "Glue on the walls along the fold: the pegs of the right half go into the holes of the left one. Hold it in a corner of the room or a box while it dries, so that it gets a right angle.");
+    }
+    add("switch", "Fit the push button", "Push it into the base from outside and screw its nut on from inside.");
+    if battery {
+        add("power", "Fit the battery holder", "Push it into its box from behind. Its wires go through the slot into the base.");
+    } else {
+        add("power", "Fit the USB-C board", "Glue it onto its bench, socket in the opening.");
+    }
+    if ceiling {
+        add("seat", "Fit the LED", "Push it into its seat, light upwards, legs down through the hole. Solder a long wire to each leg, insulate both joints, and mark the wire of the long leg.");
+    } else if s.tubed() {
+        add("led", "Fit the LED", "Push it into its plug from above, light towards the wall. Bend each leg outwards over the disc and down through its notch. Solder a long, thin wire to each leg, insulate both joints, and mark the wire of the long leg.");
+        add("tube", "Fit the clear tube", "Lead the wires down through the tube and its foot. Push the plug into the tube until both edges are level, then the tube into the foot. If it sits loose, use clear glue: superglue clouds acrylic.");
+    } else {
+        add("led", "Fit the LED", "Push it into its plate from above, light towards the wall. Bend each leg outwards over one arm of the plate and down past its end.");
+        add("cage", "Put the plate on the cage", "It sits on the two posts, the legs run down along them. Solder a long wire to each leg, insulate both joints, and mark the wire of the long leg.");
+    }
+    add("thread", if s.cornered() { "Wires and light onto the stem" } else { "Cover first, then the light" }, if s.cornered() { "Lead the wires down the stem and out through the window at its foot, then push the light onto the stem." } else { "Slide the cover onto the stem from above, its rim downwards: later it no longer fits over the light. Lead the wires down the stem and out through the window at its foot, then push the light onto the stem." });
+    if !ceiling {
+        add("cap", "Close the light", if s.tubed() { "Push the cap over the end of the tube." } else { "Push the cap over the plate." });
+    }
+    add("wire", "Solder and test", if battery {
+        "With the stem still beside the base: battery plus to the button, button to the long leg, short leg to battery minus. Insulate every joint. Then press the button: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again."
+    } else {
+        "With the stem still beside the base: socket plus to the resistor, resistor to the button, button to the long leg, short leg to socket minus. Insulate every joint, then plug it in and press the button: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again and unplug it."
+    });
+    add("close", "Close the base", if s.cornered() {
+        "Put the stem into its seat in the fold, its window down, tuck the wires in. The light does not fit through the cover: slide a half in from each side, along its wall up to the stem, and press it down."
+    } else {
+        "Put the stem into its seat, tuck the wires in and press the cover on."
+    });
+    if s.magnets {
+        add("magnets", "Glue in the magnets", "Into the cover from above, into the frame from below. Check that each pair attracts before the glue sets.");
+    }
+    if inlay && s.cover_picture == CoverPicture::Glued {
+        add("picture", "Glue the picture onto the cover", "Each piece has its own shallow pocket. Smooth side up.");
+    }
+    if !s.standing() && !ceiling {
+        add("sides", "Glue the sides together", if s.cornered() {
+            "At their slanted edges: side 1 is the lower right one, the next ones follow counter-clockwise as seen from the front. Put them together on the base, there they get the right angle."
+        } else { "At their slanted edges: side 1 below, the next ones counter-clockwise as seen from the front. A rubber band holds them while they dry." });
+    }
+    if s.magnets {
+        add("frame", "Glue the frame into the shade", "Magnets towards the base: put the frame on the base, slide the shade over it, then lift both off together.");
+    }
+    if ceiling {
+        add("disc", "Lay in the picture", "The disc lies loosely in the top of the shade.");
+    }
+    add("shade", "Put the shade on", if s.magnets {
+        "The magnets hold it. For another picture lift it off and put the next one on."
+    } else {
+        "Push it over the base as far as it goes. A few dots of glue keep it there."
+    });
+    if ceiling {
+        add("done", "Switch it on", &format!("Stand it on a table, {:.2} m below the ceiling.", s.ceiling / 1000.0));
+    } else {
+        let text = if s.cornered() {
+            format!("One in each wall, level and {:.0} mm from the corner. Leave their heads about 3 mm off the wall.", s.hook()[0])
+        } else {
+            format!("Two, level and {:.0} mm apart. Leave their heads about 3 mm off the wall.", 2.0 * s.hook()[0])
+        };
+        add("screws", "Put the screws in the wall", &text);
+        add("done", "Hang it up", if s.cornered() {
+            "Push the lamp straight into the corner over both heads, let it down and switch it on."
+        } else {
+            "Put the lamp over both heads, let it down and switch it on."
+        });
+    }
+    all
+}
+
 pub fn assembly(s: &Spec, parts: &[&Part]) -> String {
     let ceiling = s.mode == Mode::Ceiling;
     let mut t = String::from("# Shadowgrove lamp\n\n## Print\n\nThe files already lie the right way on the bed.\n\n| Part | Size (mm) |\n|---|---|\n");
     for p in parts {
-        let b = p.printed().bbox().1;
+        let b = p.size();
         let _ = writeln!(t, "| {} | {:.1} x {:.1} x {:.1} |", p.name, b[0], b[1], b[2]);
     }
     t.push_str("\nBlack or another opaque filament for the shade. ");
@@ -107,57 +259,29 @@ pub fn assembly(s: &Spec, parts: &[&Part]) -> String {
     } else {
         "No supports needed for the shade.\n"
     });
-    let _ = write!(
-        t,
-        "\n## Buy\n\n- 1 wide-angle LED, {:.0} mm \"straw hat\", 120 degrees or more, warm white. A normal narrow LED does not light the shade.\n- 1 latching push button for a {:.0} mm hole\n- Two thin wires, heat-shrink tube, glue\n",
-        s.led_d, s.switch_hole
-    );
-    if s.magnets {
-        let n = if s.round() { 4 } else { s.sides };
-        let _ = writeln!(t, "- {} magnets, {:.0} x {:.0} mm ({n} for the base, {n} for each shade)", 2 * n, s.magnet_d, s.magnet_h);
+    let inlay = parts.iter().find(|p| p.file.starts_with("cover-picture"));
+    if inlay.is_some() {
+        t.push_str(if s.cover_picture == CoverPicture::Inlay {
+            "\nThe cover has two colours: light for the cover, the shade's colour for the cover picture in it. In base.3mf both are one object with two parts; give each its filament. With the STL files, open cover.stl and cover-picture.stl together as one object with several parts. Only the first layers change colour.\n"
+        } else {
+            "\nPrint the cover in a light colour and the cover picture in the shade's colour. Leave its pieces as they lie: they are in the right order.\n"
+        });
     }
-    t.push_str(match s.power {
-        Power::Battery => "- 1 holder for 2x AA, side by side, with wires (up to 60 x 33 x 16 mm)\n",
-        Power::UsbC => "- 1 USB-C socket board (up to 19 mm wide) with the two 5.1 kOhm resistors already on it\n- 1 resistor, 100 to 150 Ohm\n",
-    });
+    t.push_str("\n## Buy\n\n");
+    for n in needs(s) {
+        let _ = writeln!(t, "- {} x {}. {}", n.count, n.name, n.text);
+    }
     t.push_str("\n## Wiring\n\n");
     t.push_str(match s.power {
         Power::Battery => "Battery plus -> switch -> long leg of the LED. Short leg -> battery minus.\n\nTwo AA cells give 3 V, about what a white LED needs, so no resistor is used. Check your LED's data: if it is rated below 3 V, add a small resistor (10 to 47 Ohm).\n",
         Power::UsbC => "Socket plus (5 V) -> resistor -> switch -> long leg of the LED. Short leg -> socket minus.\n\nThe resistor is not optional: straight on 5 V the LED burns out. Insulate every joint before you plug it in.\n",
     });
-    t.push_str("\n## Put it together\n\n1. Screw the push button into the base, nut inside.\n");
-    t.push_str(match s.power {
-        Power::Battery => "2. Push the battery holder into its box from behind; its wires go through the slot.\n",
-        Power::UsbC => "2. Glue the USB-C board onto its bench, socket in the opening.\n",
-    });
-    t.push_str(if ceiling {
-        "3. Put the LED into its seat, light upwards, legs down through the stem. Push the seat onto the stem.\n"
-    } else {
-        "3. Push the LED into its plate from above, light towards the wall. Bend each leg outwards over one arm of the plate. Put the plate onto the two posts of the cage, lead the legs down along the posts, solder the wires and lead them down the stem. Push the cage onto the stem and the cap over the plate.\n"
-    });
-    t.push_str("4. Lead the wires out through the window at the foot of the stem and put the stem into its seat.\n5. Solder everything, test it, then press the cover on.\n");
-    let mut n = 6;
-    let mut step = |t: &mut String, text: &str| {
-        let _ = writeln!(t, "{n}. {text}");
-        n += 1;
-    };
-    if s.magnets {
-        step(&mut t, "Glue the magnets into the cover and the frame. Check that each pair attracts before the glue sets.");
-    }
-    if !s.standing() && !ceiling {
-        step(&mut t, "Glue the sides together at their slanted edges, side 1 below, the next ones counter-clockwise as seen from the front. A rubber band holds them while they dry.");
-    }
-    if s.magnets {
-        step(&mut t, "Glue the frame into the shade, magnets towards the base: put it on the base, slide the shade over it, then lift both off together.");
+    t.push_str("\n## Put it together\n\n");
+    for (i, p) in steps(s, inlay.is_some()).iter().enumerate() {
+        let _ = writeln!(t, "{}. **{}.** {}", i + 1, p.title, p.text);
     }
     if ceiling {
-        step(&mut t, "Lay the picture disc into the top of the shade.");
         let _ = write!(t, "\nMade for a ceiling {:.2} m above the table. At another distance the picture is larger or smaller, but still right.\n", s.ceiling / 1000.0);
-    } else {
-        let _ = write!(t, "\nHang it on two screws {:.0} mm apart, level.\n", (s.base_half() - 9.5) * 2.0);
-        if s.mode == Mode::Corner {
-            let _ = writeln!(t, "The middle of the lamp belongs {:.0} mm from the second wall.", s.corner);
-        }
     }
     t
 }
@@ -166,8 +290,8 @@ pub fn assembly(s: &Spec, parts: &[&Part]) -> String {
 pub fn test_note(s: &Spec) -> String {
     let list = |v: &[f64]| v.iter().map(|x| format!("{x:.1}")).collect::<Vec<_>>().join(", ");
     format!(
-        "# Test print\n\n- Holes with 1 to 4 dots have {} mm play. Try the switch ({:.0} mm), a magnet and the LED. Enter the play that fits.\n- The bars in the window are {} mm wide, narrow to wide. Take the narrowest that printed cleanly as bridge width.\n- Hold the window between LED and wall, as far from the LED as the shade will be: a bar you cannot see in the shadow makes an invisible bridge.\n",
-        list(&base::TEST_PLAY), s.switch_hole, list(&base::TEST_BARS)
+        "# Test print\n\n- The sign beside each row says what to try there: the push button ({:.0} mm), a magnet, the LED. The columns with 1 to 4 dots have {} mm play. Enter the play that fits.\n- The bars in the window are {} mm wide, narrow to wide. Take the narrowest that printed cleanly as bridge width.\n- Hold the window between LED and wall, as far from the LED as the shade will be: a bar you cannot see in the shadow makes an invisible bridge.\n",
+        s.switch_hole, list(&base::TEST_PLAY), list(&base::TEST_BARS)
     )
 }
 

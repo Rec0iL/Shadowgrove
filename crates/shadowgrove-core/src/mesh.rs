@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use manifold_rust::linalg::Vec2;
 use manifold_rust::manifold::Manifold as Solid;
+use manifold_rust::polygon::triangulate;
 
 use crate::trace::Loop;
 
@@ -29,11 +30,67 @@ impl TriMesh {
 
     /// Outlines (outer counter-clockwise, holes clockwise) between w = 0 and w = 1.
     pub fn prism(loops: &[Loop]) -> TriMesh {
-        if loops.is_empty() {
-            return TriMesh::default();
+        TriMesh::strips(&[loops], &[0.0; 2])
+    }
+
+    /// The same for outlines cut into strips that end where the next one begins, at `ends`: one
+    /// mesh with no walls between them, and no triangle over the cuts.
+    pub fn strips<L: AsRef<[Loop]>>(strips: &[L], ends: &[f64]) -> TriMesh {
+        let mut m = TriMesh::default();
+        // Points and edges the strip before has at the cut.
+        let mut points: HashMap<u64, u32> = HashMap::new();
+        let mut edges: Vec<[u32; 2]> = Vec::new();
+        for (k, loops) in strips.iter().enumerate() {
+            let loops = loops.as_ref();
+            let left = |p: &[f64; 2]| k > 0 && p[0] == ends[k];
+            let right = |p: &[f64; 2]| k + 1 < strips.len() && p[0] == ends[k + 1];
+            let mut shared = HashMap::new();
+            // Every point twice: below, and above it the next one.
+            let ids: Vec<Vec<u32>> = loops
+                .iter()
+                .map(|l| {
+                    let mut id = |p: &[f64; 2]| {
+                        let known = if left(p) { points.get(&p[1].to_bits()).copied() } else { None };
+                        let id = known.unwrap_or(m.positions.len() as u32);
+                        if known.is_none() {
+                            m.positions.extend([0.0, 1.0].map(|w| [p[0], p[1], w]));
+                        }
+                        if right(p) {
+                            shared.insert(p[1].to_bits(), id);
+                        }
+                        id
+                    };
+                    l.iter().map(&mut id).collect()
+                })
+                .collect();
+            let flat: Vec<u32> = ids.iter().flatten().copied().collect();
+            let polys = loops.iter().map(|l| l.iter().map(|p| Vec2::new(p[0], p[1])).collect()).collect();
+            for t in triangulate(&polys, -1.0, true) {
+                let [a, b, c] = [t.x, t.y, t.z].map(|i| flat[i as usize]);
+                m.triangles.extend([[a, c, b], [a + 1, b + 1, c + 1]]);
+            }
+            let mut wall = |[a, b]: [u32; 2]| m.triangles.extend([[a, b, b + 1], [a, b + 1, a + 1]]);
+            let mut open = Vec::new();
+            for (l, ids) in loops.iter().zip(&ids) {
+                for i in 0..l.len() {
+                    let j = (i + 1) % l.len();
+                    let edge = [ids[i], ids[j]];
+                    if right(&l[i]) && right(&l[j]) {
+                        open.push(edge);
+                        continue;
+                    }
+                    // Material on both sides of the cut needs no wall there.
+                    let met = left(&l[i]) && left(&l[j]);
+                    match edges.iter().position(|e| met && *e == [edge[1], edge[0]]) {
+                        Some(k) => drop(edges.swap_remove(k)),
+                        None => wall(edge),
+                    }
+                }
+            }
+            edges.drain(..).for_each(&mut wall);
+            (points, edges) = (shared, open);
         }
-        let polys = loops.iter().map(|l| l.iter().map(|p| Vec2::new(p[0], p[1])).collect()).collect();
-        TriMesh::from_solid(&Solid::extrude(&polys, 1.0, 0, 0.0, Vec2::new(1.0, 1.0)))
+        m
     }
 
     /// Cuts every triangle where `along` passes a whole number, so what follows can bend the
@@ -185,6 +242,31 @@ mod tests {
         assert!(m.is_closed());
         assert!((m.volume() - v).abs() < 1e-9);
         assert!(m.triangles.len() > 200);
+    }
+
+    #[test]
+    fn strips_make_the_same_solid_as_the_whole() {
+        let n = 121;
+        // Rings and a bar, some of them right on the cuts.
+        let v = (0..n * n)
+            .map(|i| {
+                let (x, y) = ((i % n) as f32, (i / n) as f32);
+                (0.5 + 3.0 * ((x * 0.21).sin() + (y * 0.17).cos())).clamp(0.0, 1.0)
+            })
+            .collect();
+        let f = crate::raster::Field { w: n, h: n, dx: 0.5, dy: 0.5, v, wraps: false };
+        let whole = TriMesh::prism(&crate::trace::outlines(&f));
+        let at = [0, 17, 40, 41, 90, n - 1];
+        let strips: Vec<_> = at.windows(2).map(|c| crate::trace::strip(&f, c[0], c[1])).collect();
+        let m = TriMesh::strips(&strips, &at.map(|i| i as f64 * f.dx));
+        assert!(whole.is_closed() && m.is_closed());
+        assert!((m.volume() / whole.volume() - 1.0).abs() < 2e-3, "{} {}", m.volume(), whole.volume());
+        // No triangle reaches over a cut.
+        for t in m.corners() {
+            let x = t.map(|p| p[0] / f.dx);
+            let (lo, hi) = (x[0].min(x[1]).min(x[2]), x[0].max(x[1]).max(x[2]));
+            assert!(at.windows(2).any(|c| lo >= c[0] as f64 && hi <= c[1] as f64), "{x:?}");
+        }
     }
 
     #[test]

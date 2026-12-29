@@ -62,7 +62,7 @@ struct Sheet {
 
 impl Sheet {
     fn new(w: usize, h: usize, wraps: bool) -> Sheet {
-        Sheet { p: Picture { w, h, ink: vec![0.0; w * h] }, wraps }
+        Sheet { p: Picture { w, h, ink: vec![0.0; w * h], round: 0.0 }, wraps }
     }
 
     /// Adds (`dark`) or takes away what `sd` is negative for within the box.
@@ -125,6 +125,12 @@ pub fn make(p: &Pattern) -> Picture {
         Kind::Skyline => skyline(&mut s, &mut rng, detail),
         Kind::Forest => forest(&mut s, &mut rng, detail),
         Kind::Mountains => mountains(&mut s, &mut rng, detail),
+    }
+    if !p.kind.ring() {
+        // Drawn round the middle: the picture ends where its ink does.
+        let mid = |i: usize, n: usize| i as f64 + 0.5 - n as f64 / 2.0;
+        let dark = s.p.ink.iter().enumerate().filter(|(_, v)| **v > 0.5);
+        s.p.round = dark.map(|(i, _)| mid(i % s.p.w, s.p.w).hypot(mid(i / s.p.w, s.p.h))).fold(0.0, f64::max);
     }
     s.p
 }

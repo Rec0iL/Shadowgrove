@@ -1,32 +1,38 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { Built, Part, Report, Spec, Vec3 } from './types';
+import { COVER, RAYS_GLSL, SHADE, aim, ledPoint, lid, optics, outlines, pierced, seen, shell, sizes } from './live';
+import type { Built, Ink, Kit, Part, Spec, Vec3 } from './types';
 
 export type View = 'room' | 'front' | 'parts';
 
-const LIGHT = new THREE.Color(1, 0.74, 0.4);
+export const LIGHT = new THREE.Color(1, 0.74, 0.4);
 const SHADOW_SIZE = 1536;
-/** Points of the LED the shadow is drawn from: the first lot at once, the rest while nothing moves. */
+/** Points of the LED the exact shadow is drawn from, a few per frame: until all are in, the live one shows. */
 const RAYS = 160;
 const RAYS_PER_FRAME = 8;
-/** Radius of the part of an LED that glows, mm. */
-const GLOW = 1.4;
 const GAP = 6;
 /** Height of the buttons along the upper edge, px. */
 const BAR = 64;
 
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
+export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 
-/** A wall or ceiling light falls on, and the picture of the light on it. */
-class Receiver {
-  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-  target = new THREE.WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, {
+const sums = () => {
+  const t = new THREE.WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, {
     type: THREE.HalfFloatType,
     depthBuffer: false,
     generateMipmaps: true,
     minFilter: THREE.LinearMipmapLinearFilter,
   });
+  t.texture.anisotropy = 8;
+  return t;
+};
+
+/** A wall or ceiling light falls on, and the picture of the light on it. */
+class Receiver {
+  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  /** Light past the whole lamp, and past its base alone. */
+  targets = { lamp: sums(), base: sums() };
   right = new THREE.Vector3();
   up = new THREE.Vector3(0, 1, 0);
   forward = new THREE.Vector3();
@@ -38,12 +44,16 @@ class Receiver {
   open = new THREE.Vector4(1, 1, 1, 1);
 
   constructor() {
-    this.target.texture.anisotropy = 8;
     const material = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
       uniforms: {
-        uMap: { value: this.target.texture },
+        ...optics,
+        uMap: { value: this.targets.base.texture },
         uCount: { value: 1 },
+        /** 1: the shade's shadow is worked out here, from the picture. */
+        uLive: { value: 1 },
+        /** 0: there is no base of these sizes yet, only the shade's shadow counts. */
+        uBased: { value: 0 },
         uRight: { value: this.right },
         uUp: { value: this.up },
         uForward: { value: this.forward },
@@ -53,9 +63,11 @@ class Receiver {
         uOpen: { value: this.open },
         uLed: { value: new THREE.Vector3() },
         uNorm: { value: 1 },
+        /** Which way along z the LED looks. */
+        uLooks: { value: -1 },
         uPower: { value: 0 },
         uLight: { value: LIGHT },
-        uWall: { value: new THREE.Color() },
+        uWall: { value: new THREE.Color().setRGB(0.86, 0.79, 0.68) },
         uAmbient: { value: 0 },
         uFade: { value: new THREE.Vector2(1200, 2600) },
         uBack: { value: new THREE.Color() },
@@ -71,8 +83,10 @@ class Receiver {
         uniform vec3 uRight, uUp, uForward, uOrigin, uLed, uLight, uWall, uBack;
         uniform vec2 uLo, uSize, uFade;
         uniform vec4 uOpen;
-        uniform float uNorm, uPower, uAmbient, uCount;
+        uniform float uNorm, uLooks, uPower, uAmbient, uCount;
+        uniform float uLive, uBased;
         varying vec3 vP;
+        ${RAYS_GLSL}
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float noise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -84,10 +98,13 @@ class Receiver {
           vec2 uv = (at - uLo) / uSize;
           vec4 in_ = max(smoothstep(vec4(0.0), vec4(0.09), vec4(uv, 1.0 - uv)), 1.0 - uOpen);
           vec2 edge = in_.xy * in_.zw;
-          vec3 seen = mix(vec3(1.0), texture2D(uMap, clamp(uv, 0.0, 1.0)).rgb / uCount, edge.x * edge.y);
+          vec3 seen = mix(vec3(1.0), texture2D(uMap, clamp(uv, 0.0, 1.0)).rgb / uCount, edge.x * edge.y * uBased);
+          if (uLive > 0.0) seen *= reaches(vP);
           vec3 ray = vP - uLed;
           float d2 = dot(ray, ray);
           float falls = max(dot(ray, uForward), 0.0) / (d2 * sqrt(d2)) * uNorm;
+          // An LED throws next to nothing behind itself: that is where a corner's walls end up.
+          falls *= smoothstep(-0.2, 0.1, uLooks * ray.z / sqrt(d2));
           // The eye gets used to the dark: a square root keeps the far parts readable.
           float bright = 1.0 - exp(-2.3 * sqrt(falls));
           float plaster = 0.975 + 0.03 * noise(at * 0.09) + 0.02 * noise(at * 0.5);
@@ -121,8 +138,129 @@ class Receiver {
   }
 }
 
+/** The walls or the ceiling the light falls on, and the shadow the printed parts throw there. */
+export class Walls {
+  first = new Receiver();
+  second = new Receiver();
+  all = [this.first, this.second];
+  /** Rays drawn so far; a shadow is done at RAYS. */
+  rays = { lamp: RAYS, base: RAYS };
+  private occluders = new THREE.Scene();
+  private mask = new THREE.WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, { samples: 4 });
+  private sum: { scene: THREE.Scene; camera: THREE.Camera; material: THREE.ShaderMaterial };
+  private black = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
+  private red = new THREE.MeshBasicMaterial({ color: 0xff5a3c, side: THREE.DoubleSide });
+
+  constructor() {
+    this.occluders.background = new THREE.Color(1, 1, 1);
+    const material = new THREE.ShaderMaterial({
+      uniforms: { uMask: { value: this.mask.texture } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D uMask; varying vec2 vUv; void main() { gl_FragColor = vec4(texture2D(uMask, vUv).rgb, 1.0); }',
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const sheet = new THREE.Scene();
+    sheet.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
+    this.sum = { scene: sheet, camera: new THREE.Camera(), material };
+  }
+
+  /** What throws the shadow; what is loose throws a red one. */
+  block(kind: 'base' | 'shade', parts: THREE.BufferGeometry[], loose: (i: number) => boolean = () => false) {
+    this.occluders.children.filter((o) => o.userData.kind === kind).forEach((o) => o.removeFromParent());
+    parts.forEach((g, i) => {
+      const shadow = new THREE.Mesh(g, loose(i) ? this.red : this.black);
+      shadow.userData.kind = kind;
+      this.occluders.add(shadow);
+    });
+  }
+
+  /** `bounds`: the lamp's outlines on the wall. `extent`: how far from it the picture reaches. */
+  place(s: Spec, bounds: ReturnType<typeof outlines>, extent: number) {
+    const ceiling = s.mode === 'ceiling';
+    const reach = Math.max(...bounds.reach.map(([x, y]) => Math.hypot(x, y)));
+    // Past the reach of a blacked-out shade it is dark, not free: draw as far as that begins.
+    const closed = (s.blackout || s.placement.surround) && !ceiling;
+    const span = closed ? reach * (s.mode === 'corner' ? 1.5 : 1.1) : Math.min(Math.max(extent * 1.9, 420), Math.max(reach * 1.4, 420));
+    const big = ceiling ? 3600 : 3000;
+    if (ceiling) {
+      this.first.place([0, 0, s.ceiling], [-1, 0, 0], [0, 0, 1], [-big, -big, big, big], [-span, -span, span, span], [0, 0, 0, 0]);
+    } else if (s.mode === 'corner') {
+      const c = Math.SQRT1_2;
+      const free = closed ? 0 : 1;
+      this.first.place([0, 0, 0], [c, 0, c], [c, 0, -c], [0, -big, big, big], [0, -span, span, span], [0, free, free, free]);
+      this.second.place([0, 0, 0], [c, 0, -c], [-c, 0, -c], [-big, -big, 0, big], [-span, -span, 0, span], [free, free, 0, free]);
+    } else {
+      this.first.place([0, 0, 0], [1, 0, 0], [0, 0, -1], [-big, -big, big, big], [-span, -span, span, span], closed ? [0, 0, 0, 0] : [1, 1, 1, 1]);
+    }
+    const led = new THREE.Vector3(0, 0, s.led_height);
+    const near = ceiling ? s.ceiling - s.led_height : s.mode === 'corner' ? s.led_height * Math.SQRT1_2 : s.led_height;
+    for (const r of [this.first, this.second]) {
+      const u = r.mesh.material.uniforms;
+      u.uLed.value.copy(led);
+      u.uNorm.value = near * near * (ceiling ? 0.6 : 1);
+      u.uLooks.value = ceiling ? 1 : -1;
+      u.uFade.value.set(ceiling ? 1700 : 900, ceiling ? 3500 : 2500);
+    }
+  }
+
+  /** Draws the lamp as seen from many points of the glowing LED onto each wall. False when all is done. */
+  cast(renderer: THREE.WebGLRenderer, s: Spec, of: 'lamp' | 'base'): boolean {
+    if (this.rays[of] === RAYS) return false;
+    const start = this.rays[of];
+    const end = Math.min(start + RAYS_PER_FRAME, RAYS);
+    for (const o of this.occluders.children) o.visible = of === 'lamp' || o.userData.kind === 'base';
+    const walls = s.mode === 'corner' ? [this.first, this.second] : [this.first];
+    const eye = new THREE.PerspectiveCamera();
+    eye.matrixAutoUpdate = false;
+    const before = renderer.getRenderTarget();
+    const auto = renderer.autoClear;
+    for (const r of walls) {
+      const back = r.forward.clone().negate();
+      const target = r.targets[of];
+      renderer.setRenderTarget(target);
+      if (start === 0) {
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear();
+      }
+      for (let i = start; i < end; i++) {
+        const p = new THREE.Vector3(...ledPoint(i, s.led_spot));
+        p.z += s.led_height;
+        eye.matrixWorld.makeBasis(r.right, r.up, back).setPosition(p);
+        const from = p.clone().sub(r.origin);
+        const [x, y, d] = [from.dot(r.right), from.dot(r.up), -from.dot(r.forward)];
+        const n = 0.8 / d;
+        eye.projectionMatrix.makePerspective(
+          (r.lo.x - x) * n, (r.lo.x + r.size.x - x) * n, (r.lo.y + r.size.y - y) * n, (r.lo.y - y) * n, 0.8, d + 5,
+        );
+        eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
+        eye.matrixWorldInverse.copy(eye.matrixWorld).invert();
+        eye.matrixWorldAutoUpdate = false;
+        renderer.autoClear = true;
+        renderer.setRenderTarget(this.mask);
+        renderer.render(this.occluders, eye);
+        renderer.autoClear = false;
+        renderer.setRenderTarget(target);
+        // Smaller copies are only needed of the finished sum.
+        target.texture.generateMipmaps = i === end - 1;
+        renderer.render(this.sum.scene, this.sum.camera);
+      }
+    }
+    renderer.autoClear = auto;
+    renderer.setRenderTarget(before);
+    this.rays[of] = end;
+    return true;
+  }
+}
+
+/** The camera's usual angle of view. */
+export const FOV = 34;
+
 /** The printed parts' colour: the icon's teal, in a dark, opaque filament. */
-const PRINT = 0x146350;
+export const PRINT = 0x146350;
 
 interface Piece {
   mesh: THREE.Mesh;
@@ -132,21 +270,42 @@ interface Piece {
   order: number;
 }
 
+/** The glow round a light. */
+export function halo(): THREE.Sprite {
+  // From numbers, not from a canvas: next to the picture's texture that one arrived scrambled.
+  const size = 128;
+  const stops = [[0, 255, 226, 170, 1], [0.18, 255, 196, 110, 0.42], [1, 255, 170, 70, 0]];
+  const pixels = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    const r = Math.min(Math.hypot((i % size) + 0.5 - size / 2, Math.floor(i / size) + 0.5 - size / 2) / (size / 2), 1);
+    const [a, b] = r < stops[1][0] ? stops : stops.slice(1);
+    const mix = (k: number) => a[k] + ((b[k] - a[k]) * (r - a[0])) / (b[0] - a[0]);
+    pixels.set([mix(1), mix(2), mix(3), mix(4) * 255], i * 4);
+  }
+  const glow = new THREE.DataTexture(pixels, size, size);
+  glow.magFilter = glow.minFilter = THREE.LinearFilter;
+  glow.needsUpdate = true;
+  return new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, blending: THREE.AdditiveBlending, depthWrite: false }));
+}
+
+export const CLEAR = new THREE.MeshStandardMaterial({ color: 0xdcefff, roughness: 0.08, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
+/** The bought tube, where the engine left room for it. */
+export function clearTube(at: Kit['tube']): THREE.BufferGeometry {
+  if (!at) return new THREE.BufferGeometry();
+  const [outer, inner, lo, hi] = at;
+  const side = [[inner, lo], [outer, lo], [outer, hi], [inner, hi], [inner, lo]].map(([r, z]) => new THREE.Vector2(r, z));
+  return new THREE.LatheGeometry(side, 64).rotateX(Math.PI / 2).scale(1, -1, 1);
+}
+
 export class Room {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(34, 1, 5, 30000);
+  private camera = new THREE.PerspectiveCamera(FOV, 1, 5, 30000);
   private controls: OrbitControls;
   /** Everything in lamp coordinates; turned so that a table lamp stands. */
   private root = new THREE.Group();
-  private first = new Receiver();
-  private second = new Receiver();
+  private walls = new Walls();
   private pieces: Record<'base' | 'shade', Piece[]> = { base: [], shade: [] };
-  private occluders = new THREE.Scene();
-  private mask = new THREE.WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, { samples: 4 });
-  private sum: { scene: THREE.Scene; camera: THREE.Camera; material: THREE.ShaderMaterial };
-  private black = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
-  private red = new THREE.MeshBasicMaterial({ color: 0xff5a3c, side: THREE.DoubleSide });
   private materials = {
     base: new THREE.MeshStandardMaterial({ color: PRINT, roughness: 0.72, flatShading: true }),
     cover: new THREE.MeshStandardMaterial({ color: 0xf2ece0, roughness: 0.8, flatShading: true }),
@@ -159,15 +318,34 @@ export class Room {
   private key = new THREE.DirectionalLight(0xffffff, 1);
   private bulb = new THREE.Mesh(new THREE.SphereGeometry(2.4, 20, 14), new THREE.MeshBasicMaterial());
   private halo: THREE.Sprite;
+  /** The clear tube round the light: bought, not printed. */
+  private glass = new THREE.Mesh(new THREE.BufferGeometry(), CLEAR);
   private button = new THREE.Group();
   private knob: THREE.Mesh;
   private table: THREE.Mesh;
   private beds = new THREE.Group();
   private bedCentre = new THREE.Vector3();
   private bedSpan = 300;
+  private bed: Vec3 = [250, 250, 250];
+  /** The beds show the parts there are now. */
+  private strewn = false;
 
   private spec?: Spec;
-  private report?: Report;
+  /** Outlines on the wall: what the base covers, and how far light reaches. */
+  bounds?: ReturnType<typeof outlines>;
+  private least = 0;
+  private aimed?: [Spec, Ink];
+  /** Shade straight from the picture, until the exact one is ready. */
+  private sketch: THREE.Mesh;
+  /** The cover's top and its picture, likewise. */
+  private lid: THREE.Mesh[];
+  private sketched = '';
+  private covered = '';
+  /** Sizes the base has to have, and those of the one there is. */
+  private wanted = '';
+  private based = '';
+  /** 'live': the picture moves; 'exact': the engine's shade is there. */
+  private shows: 'live' | 'exact' = 'live';
   private view: View = 'room';
   /** The mode the camera was last set up for. */
   private framed?: Spec['mode'];
@@ -177,10 +355,7 @@ export class Room {
   private spread = 0;
   private press = 0;
   private inset = { left: 0, bottom: 0 };
-  private flight?: { t: number; from: [THREE.Vector3, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3] };
-  /** Rays drawn so far; the shadow is done at RAYS. */
-  private rays = RAYS;
-  private fine = true;
+  private flight?: { t: number; from: [THREE.Vector3, THREE.Vector3, number]; to: [THREE.Vector3, THREE.Vector3, number] };
   private dirty = true;
   private last = 0;
   private frame = 0;
@@ -201,18 +376,7 @@ export class Room {
     this.controls.addEventListener('change', () => this.touch());
     this.controls.addEventListener('start', () => (this.flight = undefined));
 
-    const glow = document.createElement('canvas');
-    glow.width = glow.height = 128;
-    const g = glow.getContext('2d')!;
-    const fade = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    fade.addColorStop(0, 'rgba(255,226,170,1)');
-    fade.addColorStop(0.18, 'rgba(255,196,110,.42)');
-    fade.addColorStop(1, 'rgba(255,170,70,0)');
-    g.fillStyle = fade;
-    g.fillRect(0, 0, 128, 128);
-    this.halo = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(glow), blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
+    this.halo = halo();
 
     const steel = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, metalness: 0.55, roughness: 0.32 });
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.04, 1, 48), steel);
@@ -226,25 +390,14 @@ export class Room {
     );
     this.table.position.z = -0.6;
 
-    this.root.add(this.first.mesh, this.second.mesh, this.lamp, this.bulb, this.halo, this.button, this.table, this.beds);
+    this.root.add(...this.walls.all.map((r) => r.mesh), this.lamp, this.bulb, this.halo, this.glass, this.button, this.table, this.beds);
     this.key.position.set(500, 700, 900);
     this.scene.add(this.root, this.sky, this.key);
 
-    this.occluders.background = new THREE.Color(1, 1, 1);
-    const material = new THREE.ShaderMaterial({
-      uniforms: { uMask: { value: this.mask.texture } },
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: 'uniform sampler2D uMask; varying vec2 vUv; void main() { gl_FragColor = vec4(texture2D(uMask, vUv).rgb, 1.0); }',
-      blending: THREE.CustomBlending,
-      blendSrc: THREE.OneFactor,
-      blendDst: THREE.OneFactor,
-      depthTest: false,
-      depthWrite: false,
-    });
-    const sheet = new THREE.Scene();
-    sheet.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
-    this.sum = { scene: sheet, camera: new THREE.Camera(), material };
-
+    this.sketch = new THREE.Mesh(new THREE.BufferGeometry(), pierced(this.materials.shade, SHADE));
+    this.sketch.visible = false;
+    this.lid = [new THREE.Mesh(new THREE.BufferGeometry(), this.materials.cover), new THREE.Mesh(new THREE.BufferGeometry(), pierced(this.materials.base, COVER))];
+    this.root.add(this.sketch, ...this.lid);
     this.watchPointer();
     this.setDark(true);
     this.frame = requestAnimationFrame(this.tick);
@@ -259,39 +412,83 @@ export class Room {
 
   // ---- what is shown
 
-  setBuilt(kind: 'base' | 'shade', built: Built, fine: boolean) {
+  /** Follows a change at once: shadow and shade come straight from the picture. */
+  aim(spec: Spec, ink: Ink) {
+    this.aimed = [spec, ink];
+    if (this.shows === 'exact') {
+      this.shows = 'live';
+      this.walls.rays.lamp = RAYS;
+    }
+    this.measure();
+    this.touch();
+  }
+
+  private measure() {
+    const [spec, ink] = this.aimed!;
+    const z = sizes(spec, this.least);
+    aim(spec, z, ink);
+    // What the room and the pointer go by, with the sizes the lamp will really get.
+    this.spec = { ...spec, half: z.half, led_height: z.led, disc_height: z.disc };
+    this.bounds = outlines(this.spec, z);
+    const key = [spec.mode, spec.sides, spec.thickness, z.half, z.led, z.strip, z.top].join();
+    this.wanted = [spec.mode, z.half, z.led, z.strip, z.disc].join();
+    if (key !== this.sketched) {
+      this.sketched = key;
+      this.sketch.geometry.dispose();
+      this.sketch.geometry = shell(spec, z);
+      this.walls.rays.base = 0;
+    }
+    const cover = [spec.cover_picture, spec.placement.layout, spec.magnets, spec.magnet_d, spec.clearance, z.base, spec.sides, spec.mode, z.half].join();
+    if (cover !== this.covered) {
+      this.covered = cover;
+      const l = lid(spec, z);
+      this.lid.forEach((m, i) => {
+        m.geometry.dispose();
+        m.geometry = (l && [l.top, l.picture][i]) ?? new THREE.BufferGeometry();
+      });
+    }
+    this.furnish();
+    if (this.framed !== spec.mode) {
+      this.look(this.view, !this.framed);
+      this.framed = spec.mode;
+    }
+  }
+
+  setBuilt(kind: 'base' | 'shade', built: Built) {
     for (const p of this.pieces[kind]) {
       p.mesh.removeFromParent();
       p.mesh.geometry.dispose();
     }
-    this.occluders.children.filter((o) => o.userData.kind === kind).forEach((o) => o.removeFromParent());
     this.pieces[kind] = built.parts.map((part, order) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(part.positions, 3));
       g.setIndex(new THREE.BufferAttribute(part.indices, 1));
       const mesh = new THREE.Mesh(g, this.materials[part.group]);
       this.root.add(mesh);
-      const shadow = new THREE.Mesh(g, part.group === 'loose' ? this.red : this.black);
-      shadow.userData.kind = kind;
-      this.occluders.add(shadow);
       return { mesh, part, order, bed: { p: new THREE.Vector3(), q: new THREE.Quaternion() } };
     });
-    this.spec = built.spec;
-    if (kind === 'base') this.placeButton(built);
-    if (built.report) this.report = built.report;
-    this.fine = fine;
-    this.layOut();
-    this.furnish();
-    // Only the shade's report says how far the picture reaches.
-    if (kind === 'shade' && this.framed !== built.spec.mode) {
-      this.look(this.view, !this.framed);
-      this.framed = built.spec.mode;
+    this.walls.block(kind, this.pieces[kind].map((p) => p.mesh.geometry), (i) => built.parts[i].group === 'loose');
+    if (this.least !== built.least_half) {
+      this.least = built.least_half;
+      if (this.aimed) this.measure();
     }
-    this.rays = 0;
+    this.bed = built.spec.bed;
+    if (kind === 'base') {
+      this.placeButton(built);
+      this.glass.geometry.dispose();
+      this.glass.geometry = clearTube(built.kit.tube);
+      this.walls.rays.base = 0;
+      const z = sizes(built.spec, built.least_half);
+      this.based = [built.spec.mode, z.half, z.led, z.strip, z.disc].join();
+    } else this.shows = 'exact';
+    if (this.shows === 'exact') this.walls.rays.lamp = 0;
+    this.strewn = false;
+    if (this.view === 'parts') this.layOut();
     this.touch();
   }
 
   setView(view: View) {
+    if (view === 'parts') this.layOut();
     this.view = view;
     this.look(view);
     this.touch();
@@ -310,9 +507,8 @@ export class Room {
     this.dark = dark;
     const back = new THREE.Color(dark ? 0x141318 : 0xe4e4ec);
     this.scene.background = back;
-    for (const r of [this.first, this.second]) {
+    for (const r of this.walls.all) {
       const u = r.mesh.material.uniforms;
-      u.uWall.value.setRGB(0.86, 0.79, 0.68);
       u.uAmbient.value = dark ? 0.045 : 0.62;
       u.uBack.value.copy(back);
     }
@@ -337,19 +533,21 @@ export class Room {
 
   /** A picture of the scene as it is. */
   snapshot(): Promise<Blob | null> {
-    while (this.fine && this.rays < RAYS) this.castShadow();
+    while (this.castShadow());
     this.draw();
     return new Promise((ok) => this.canvas.toBlob(ok, 'image/png'));
   }
 
   // ---- between wall and screen
 
-  /** A point on the unfolded wall, in lamp coordinates. */
+  /** The point on the wall, in lamp coordinates, that the viewer sees at x, y. */
   private onWall(x: number, y: number): THREE.Vector3 {
     const s = this.spec!;
     if (s.mode === 'ceiling') return new THREE.Vector3(-x, y, s.ceiling);
-    const way = s.corner_side === 'right' ? 1 : -1;
-    if (s.mode === 'corner' && x * way > s.corner) return new THREE.Vector3(s.corner * way, y, x * way - s.corner);
+    if (s.mode === 'corner') {
+      const k = s.viewer / (s.viewer + Math.abs(x));
+      return new THREE.Vector3(x * k, y * k, Math.abs(x) * k);
+    }
     return new THREE.Vector3(x, y, 0);
   }
 
@@ -364,11 +562,8 @@ export class Room {
     const shadow = (p: Vec3) => {
       const led = new THREE.Vector3(0, 0, s.led_height);
       const way = new THREE.Vector3(...p).sub(led);
-      let t = s.mode === 'ceiling' ? (s.ceiling - s.led_height) / way.z : way.z < 0 ? -s.led_height / way.z : Infinity;
-      if (s.mode === 'corner') {
-        const side = (s.corner_side === 'right' ? s.corner : -s.corner) / way.x;
-        if (side > 0) t = Math.min(t, side);
-      }
+      const down = (s.mode === 'corner' ? Math.abs(way.x) : 0) - way.z;
+      const t = s.mode === 'ceiling' ? (s.ceiling - s.led_height) / way.z : down > 0 ? s.led_height / down : Infinity;
       return led.addScaledVector(way, Math.min(t, 1e4));
     };
     const lines = [
@@ -394,16 +589,15 @@ export class Room {
     return c;
   }
 
-  /** Where on the unfolded wall the pointer is. */
+  /** Where the viewer sees the point of the wall that the pointer is on. */
   toWall(e: { clientX: number; clientY: number }): [number, number] | null {
     const s = this.spec;
     if (!s) return null;
-    const hit = this.ray(e).intersectObjects([this.first.mesh, this.second.mesh].filter((m) => m.visible))[0];
+    const hit = this.ray(e).intersectObjects(this.walls.all.map((r) => r.mesh).filter((m) => m.visible))[0];
     if (!hit) return null;
     const p = this.root.worldToLocal(hit.point.clone());
     if (s.mode === 'ceiling') return [-p.x, p.y];
-    if (hit.object === this.second.mesh) return [(s.corner + p.z) * (s.corner_side === 'right' ? 1 : -1), p.y];
-    return [p.x, p.y];
+    return seen(p.x, p.y, s.mode === 'corner' ? s.viewer : Infinity);
   }
 
   overSwitch(e: { clientX: number; clientY: number }) {
@@ -432,52 +626,24 @@ export class Room {
     const ceiling = s.mode === 'ceiling';
     this.root.rotation.x = ceiling ? -Math.PI / 2 : 0;
     this.root.updateMatrixWorld(true);
-    const reach = Math.max(...(this.report?.reach ?? [[600, 0]]).map(([x, y]) => Math.hypot(x, y)));
-    const span = Math.min(Math.max(this.extent() * 1.9, 420), Math.max(reach * 1.4, 420));
-    const big = ceiling ? 3600 : 3000;
-    if (ceiling) {
-      this.first.place([0, 0, s.ceiling], [-1, 0, 0], [0, 0, 1], [-big, -big, big, big], [-span, -span, span, span], [0, 0, 0, 0]);
-    } else if (s.mode === 'corner') {
-      const way = s.corner_side === 'right' ? 1 : -1;
-      const lit: [number, number, number, number] = way > 0 ? [-span, -span, s.corner, span] : [-s.corner, -span, span, span];
-      const wall: [number, number, number, number] = way > 0 ? [-big, -big, s.corner, big] : [-s.corner, -big, big, big];
-      this.first.place([0, 0, 0], [1, 0, 0], [0, 0, -1], wall, lit, way > 0 ? [1, 1, 0, 1] : [0, 1, 1, 1]);
-      const deep = s.led_height * 3;
-      this.second.place(
-        [s.corner * way, 0, 0],
-        [0, 0, way],
-        [way, 0, 0],
-        way > 0 ? [0, -big, big, big] : [-big, -big, 0, big],
-        way > 0 ? [0, -span, deep, span] : [-deep, -span, 0, span],
-        [0, 0, 0, 0],
-      );
-    } else {
-      this.first.place([0, 0, 0], [1, 0, 0], [0, 0, -1], [-big, -big, big, big], [-span, -span, span, span]);
-    }
+    this.walls.place(s, this.bounds!, this.extent());
     const led = new THREE.Vector3(0, 0, s.led_height);
     this.lamp.position.copy(led);
     this.bulb.position.copy(led);
     this.halo.position.copy(led);
-    const near = ceiling ? s.ceiling - s.led_height : s.led_height;
-    for (const r of [this.first, this.second]) {
-      const u = r.mesh.material.uniforms;
-      u.uLed.value.copy(led);
-      u.uNorm.value = near * near * (ceiling ? 0.6 : 1);
-      u.uFade.value.set(ceiling ? 1700 : 900, ceiling ? 3500 : 2500);
-    }
   }
 
   /** How far from the lamp the picture reaches. */
-  private extent() {
+  extent() {
     const s = this.spec!;
     const p = s.placement;
-    const reach = Math.max(...(this.report?.reach ?? [[600, 0]]).map(([x, y]) => Math.hypot(x, y)));
+    const reach = Math.max(...this.bounds!.reach.map(([x, y]) => Math.hypot(x, y)));
     if (p.layout === 'ring') {
       if (s.mode === 'ceiling') return reach;
-      const dead = Math.max(...(this.report?.dead_zone ?? [[100, 0]]).map(([x, y]) => Math.hypot(x, y)));
+      const dead = Math.max(...this.bounds!.dead_zone.map(([x, y]) => Math.hypot(x, y)));
       return Math.min(dead + p.ring_height, reach);
     }
-    return Math.min(Math.hypot(p.x, p.y) + p.width * 0.62, s.mode === 'corner' ? 900 : reach * 1.1);
+    return Math.min(Math.hypot(p.x, p.y) + p.width * 0.62, reach * 1.1);
   }
 
   private look(view: View, soon = false) {
@@ -487,7 +653,8 @@ export class Room {
     // The free part of the canvas decides how far away to stand.
     const w = this.canvas.clientWidth - this.inset.left;
     const h = this.canvas.clientHeight - this.inset.bottom - BAR;
-    const tan = Math.tan(((this.camera.fov / 2) * Math.PI) / 180);
+    const tan = Math.tan(((FOV / 2) * Math.PI) / 180);
+    let fov = FOV;
     const away = (half: number) => (half * 1.12) / (tan * Math.min(h, w) / this.canvas.clientHeight);
     const target = new THREE.Vector3();
     const eye = new THREE.Vector3();
@@ -511,24 +678,32 @@ export class Room {
     } else {
       const d = away(this.extent());
       target.set(0, 0, 0);
-      if (s.mode === 'corner' && view === 'room') {
-        const way = s.corner_side === 'right' ? -1 : 1;
-        eye.set(d * 0.42 * way, d * 0.1, d * 0.95);
-        target.x = -way * s.corner * 0.4;
+      if (s.mode === 'corner') {
+        // The walls come towards the viewer.
+        target.z = this.extent() * 0.3;
+        if (view === 'front') {
+          // From the viewer's eye, brought closer by zooming in: walking up would skew the picture.
+          target.z = 0;
+          eye.set(0, 0, s.viewer);
+          fov = (Math.atan((tan * d) / s.viewer) * 360) / Math.PI;
+        }
+        else eye.set(d * 0.3, -d * 0.12, target.z + d * 0.95);
       } else if (view === 'front') eye.set(0, 0, d);
       else eye.set(d * 0.4, -d * 0.16, d * 0.92);
       // Never behind the wall.
-      c.minAzimuthAngle = -1.5;
-      c.maxAzimuthAngle = 1.5;
+      c.maxAzimuthAngle = s.mode === 'corner' ? 0.76 : 1.5;
+      c.minAzimuthAngle = -c.maxAzimuthAngle;
     }
     if (soon || calm()) {
       this.camera.position.copy(eye);
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
       c.target.copy(target);
       this.flight = undefined;
       c.update();
       if (calm()) this.spread = view === 'parts' ? 1 : 0;
     } else {
-      this.flight = { t: 0, from: [this.camera.position.clone(), c.target.clone()], to: [eye, target] };
+      this.flight = { t: 0, from: [this.camera.position.clone(), c.target.clone(), this.camera.fov], to: [eye, target, fov] };
     }
     this.touch();
   }
@@ -545,13 +720,14 @@ export class Room {
 
   /** Spreads the parts over printer beds. */
   private layOut() {
-    const s = this.spec!;
-    const [bw, bd] = s.bed;
+    if (this.strewn) return;
+    this.strewn = true;
+    const [bw, bd] = this.bed;
     const all = [...this.pieces.shade, ...this.pieces.base].filter((p) => p.part.group !== 'loose');
     const m = new THREE.Matrix4();
     const v = new THREE.Vector3();
     let [x, y, row, bed] = [0, 0, 0, 0];
-    const shelf = [...all].sort((a, b) => b.part.size[1] - a.part.size[1]);
+    const shelf = all.filter((p) => !p.part.inside).sort((a, b) => b.part.size[1] - a.part.size[1]);
     for (const p of shelf) {
       const t = p.part.turn;
       m.set(t[0][0], t[0][1], t[0][2], t[0][3], t[1][0], t[1][1], t[1][2], t[1][3], t[2][0], t[2][1], t[2][2], t[2][3], 0, 0, 0, 1);
@@ -584,7 +760,10 @@ export class Room {
       grid.position.set(i * (bw + 30), 0, -0.3);
       this.beds.add(plate, grid);
     }
-    for (const p of all) p.bed.p.sub(mid);
+    for (const p of shelf) p.bed.p.sub(mid);
+    this.pieces.base.forEach((p, i, base) => {
+      if (p.part.inside) p.bed = base[i - 1].bed;
+    });
     for (const o of this.beds.children) o.position.sub(mid);
     this.bedCentre.set(0, 0, 0);
     this.bedSpan = Math.max(wide, bd);
@@ -593,56 +772,11 @@ export class Room {
 
   // ---- light
 
-  /** Draws the lamp as seen from many points of the glowing LED onto each wall. */
-  private castShadow() {
-    const s = this.spec!;
-    const start = this.rays;
-    const end = Math.min(start + (start ? RAYS_PER_FRAME : this.fine ? 24 : 8), RAYS);
-    const walls = s.mode === 'corner' ? [this.first, this.second] : [this.first];
-    const eye = new THREE.PerspectiveCamera();
-    eye.matrixAutoUpdate = false;
-    const before = this.renderer.getRenderTarget();
-    const auto = this.renderer.autoClear;
-    for (const r of walls) {
-      const back = r.forward.clone().negate();
-      this.renderer.setRenderTarget(r.target);
-      if (start === 0) {
-        this.renderer.setClearColor(0x000000, 0);
-        this.renderer.clear();
-      }
-      r.mesh.material.uniforms.uCount.value = end;
-      for (let i = start; i < end; i++) {
-        // A sequence that covers the small ball evenly wherever it stops.
-        const z = 1 - 2 * ((0.5 + i * 0.7548776662) % 1);
-        const a = 2 * Math.PI * ((0.5 + i * 0.5698402909) % 1);
-        const q = Math.sqrt(1 - z * z);
-        const p = new THREE.Vector3(q * Math.cos(a), q * Math.sin(a), z).multiplyScalar(GLOW);
-        p.z += s.led_height;
-        eye.matrixWorld.makeBasis(r.right, r.up, back).setPosition(p);
-        const from = p.clone().sub(r.origin);
-        const [x, y, d] = [from.dot(r.right), from.dot(r.up), -from.dot(r.forward)];
-        const n = 0.8 / d;
-        eye.projectionMatrix.makePerspective(
-          (r.lo.x - x) * n, (r.lo.x + r.size.x - x) * n, (r.lo.y + r.size.y - y) * n, (r.lo.y - y) * n, 0.8, d + 5,
-        );
-        eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
-        eye.matrixWorldInverse.copy(eye.matrixWorld).invert();
-        eye.matrixWorldAutoUpdate = false;
-        this.renderer.autoClear = true;
-        this.renderer.setRenderTarget(this.mask);
-        this.renderer.render(this.occluders, eye);
-        this.renderer.autoClear = false;
-        this.renderer.setRenderTarget(r.target);
-        // Smaller copies are only needed of the finished sum.
-        r.target.texture.generateMipmaps = i === end - 1;
-        this.renderer.render(this.sum.scene, this.sum.camera);
-      }
-    }
-    this.renderer.autoClear = auto;
-    this.renderer.setRenderTarget(before);
-    this.rays = end;
-    // A draft is replaced within moments: refining it is wasted work.
-    if (this.fine && end < RAYS) this.touch();
+  private castShadow(): boolean {
+    // The live shadow stands on the base's: that one first.
+    const more = this.walls.cast(this.renderer, this.spec!, this.based === this.wanted && this.walls.rays.base < RAYS ? 'base' : 'lamp');
+    if (more) this.touch();
+    return more;
   }
 
   // ---- drawing
@@ -672,6 +806,8 @@ export class Room {
       const k = ease(f.t);
       this.camera.position.lerpVectors(f.from[0], f.to[0], k);
       this.controls.target.lerpVectors(f.from[1], f.to[1], k);
+      this.camera.fov = THREE.MathUtils.lerp(f.from[2], f.to[2], k);
+      this.camera.updateProjectionMatrix();
       if (f.t === 1) this.flight = undefined;
       this.dirty = true;
     }
@@ -683,26 +819,41 @@ export class Room {
     const s = this.spec;
     if (!s) return;
     this.dirty = false;
-    if (this.rays === 0 || (this.fine && this.rays < RAYS)) this.castShadow();
+    this.castShadow();
+    const live = this.shows === 'live';
+    // The exact shadow takes over once it is as smooth as the live one.
+    const drawn = live || this.walls.rays.lamp < RAYS ? 'base' : 'lamp';
+    for (const r of this.walls.all) {
+      const u = r.mesh.material.uniforms;
+      u.uMap.value = r.targets[drawn].texture;
+      u.uCount.value = Math.max(this.walls.rays[drawn], 1);
+      u.uLive.value = drawn === 'base' ? 1 : 0;
+      u.uBased.value = drawn === 'lamp' || (this.based === this.wanted && this.walls.rays.base > 0) ? 1 : 0;
+    }
+    this.sketch.visible = live && this.spread < 0.05;
+    for (const m of this.lid) m.visible = this.sketch.visible && this.based === this.wanted;
     const all = [...this.pieces.shade, ...this.pieces.base];
     const n = all.length;
     all.forEach((p, i) => {
       const t = ease(Math.min(Math.max(this.spread * 1.6 - (i / n) * 0.6, 0), 1));
+      const stays = p.part.name.startsWith('Magnet frame') && this.based === this.wanted;
+      p.mesh.visible = !live || stays || p.part.group === 'base' || p.part.group === 'cover' || this.spread >= 0.05;
       if (p.part.group === 'loose') {
-        p.mesh.visible = this.spread < 0.05;
+        p.mesh.visible = !live && this.spread < 0.05;
         return;
       }
+      if (p.part.name.startsWith('Cover picture') && this.sketch.visible) p.mesh.visible = false;
       p.mesh.position.set(0, 0, 0).lerp(p.bed.p, t);
       p.mesh.position.z += Math.sin(t * Math.PI) * 90;
       p.mesh.quaternion.identity().slerp(p.bed.q, t);
     });
     const room = 1 - Math.min(this.spread * 2.2, 1);
     const glow = this.power * this.power * (3 - 2 * this.power);
-    for (const r of [this.first, this.second]) {
+    for (const r of this.walls.all) {
       const u = r.mesh.material.uniforms;
       u.uPower.value = glow * (this.dark ? 1.15 : 0.62);
       u.uAmbient.value = (this.dark ? 0.045 : 0.62) * (this.dark ? 1 : room * 0.35 + 0.65);
-      r.mesh.visible = room > 0 && (r === this.first || s.mode === 'corner');
+      r.mesh.visible = room > 0 && (r === this.walls.first || s.mode === 'corner');
     }
     this.table.visible = s.mode === 'ceiling' && room > 0;
     this.beds.visible = this.spread > 0.02;
@@ -711,7 +862,7 @@ export class Room {
       m.opacity = Math.min(this.spread * 1.6, 1) * (o instanceof THREE.LineSegments ? 0.55 : this.dark ? 0.5 : 0.85);
     }
     // Black parts are right for the lamp but hard to make out on a printer's bed.
-    for (const m of [this.materials.base, this.materials.shade]) m.color.set(PRINT).lerp(new THREE.Color(0x3fbd97), Math.min(this.spread * 1.5, 1));
+    for (const m of [this.materials.base, this.materials.shade, this.sketch.material as THREE.MeshStandardMaterial]) m.color.set(PRINT).lerp(new THREE.Color(0x3fbd97), Math.min(this.spread * 1.5, 1));
     this.lamp.intensity = glow * 3.2;
     this.sky.intensity = (this.dark ? 0.55 : 1.9) + (this.dark ? this.spread * 1.5 : 0) + glow * 0.25;
     this.key.intensity = (this.dark ? 0.55 : 1.6) + (this.dark ? this.spread * 1.7 : 0);
@@ -720,7 +871,7 @@ export class Room {
     this.halo.material.opacity = glow;
     this.halo.scale.setScalar(s.mode === 'ceiling' ? 60 : 85);
     this.halo.visible = glow > 0;
-    this.bulb.visible = this.button.visible = this.spread < 0.03;
+    this.bulb.visible = this.button.visible = this.glass.visible = this.spread < 0.03;
     this.knob.position.y = 2 + 1.8 - this.press * 1.4;
     this.renderer.render(this.scene, this.camera);
     this.onframe();

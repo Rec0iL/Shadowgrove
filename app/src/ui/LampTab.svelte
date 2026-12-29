@@ -13,6 +13,12 @@
   /** Head diameters usual for each hole. */
   const HEADS: Record<number, number> = { 12: 14, 16: 18, 19: 22, 22: 25 };
   const least = $derived(studio.base?.least_half ?? 48);
+  /** The widest glue tab: a whole side, or a quarter of a round lamp (spec.rs, tab_room). */
+  const room = $derived.by(() => {
+    const half = Math.max(s.half, least);
+    if (s.mode === 'corner') return Math.floor(2 * half * Math.sqrt(1.5));
+    return Math.floor(half * (s.sides ? 2 * Math.tan(Math.PI / s.sides) : Math.SQRT2));
+  });
   const SHAPES = [
     { n: 4, label: 'Square' },
     { n: 0, label: 'Round' },
@@ -46,18 +52,8 @@
 />
 
 {#if s.mode === 'corner'}
-  <div class="group" transition:slide={open}>
-    <Choice
-      label="The second wall is"
-      value={s.corner_side}
-      options={[
-        { value: 'left', label: 'On the left' },
-        { value: 'right', label: 'On the right' },
-      ]}
-      onpick={(v) => set(() => (s.corner_side = v))}
-    />
-    <Slider label="From the lamp to the second wall" unit=" cm" step={0.5} min={7} max={60} show={(v) => v / 10} read={(v) => v * 10} bind:value={s.corner} onchange={change} hint="Measured from the middle of the lamp. The picture runs on round the corner." />
-  </div>
+  <p class="note" transition:slide={open}>A diamond folded into the corner. The light looks back into it, and four shades throw the picture over both walls.</p>
+  <Slider label="You look from" unit=" m" step={0.1} min={0.5} max={6} show={(v) => v / 1000} read={(v) => v * 1000} bind:value={s.viewer} onchange={change} hint="The picture is bent to look right from here, straight in front of the corner. Front shows that view." />
 {:else if ceiling}
   <div class="group" transition:slide={open}>
     <Slider label="From the table to the ceiling" unit=" m" step={0.05} min={0.6} max={4} show={(v) => v / 1000} read={(v) => v * 1000} bind:value={s.ceiling} onchange={change} />
@@ -65,6 +61,7 @@
   </div>
 {/if}
 
+{#if s.mode !== 'corner'}
 <fieldset>
   <legend>Shape</legend>
   <div class="shapes">
@@ -77,8 +74,9 @@
     {/each}
   </div>
 </fieldset>
+{/if}
 
-{#if s.sides !== 0 && !ceiling}
+{#if s.sides !== 0 && s.mode === 'wall'}
   <Toggle
     label="Print the shade in one piece"
     hint={s.hidden > 0 ? 'A hidden picture always needs this.' : 'Otherwise the sides print flat, without supports, and are glued.'}
@@ -87,7 +85,7 @@
   />
 {/if}
 
-{#if !ceiling}
+{#if s.mode === 'wall'}
   <Slider
     label="Hide the picture"
     unit=" %"
@@ -105,18 +103,75 @@
   <h3>Size</h3>
   <Slider label="Width of the shade" unit=" mm" min={Math.ceil(least) * 2} max={240} step={2} show={(v) => v * 2} read={(v) => v / 2} bind:value={() => Math.max(s.half, least), (v) => (s.half = v)} onchange={change} />
   <Slider
-    label={ceiling ? 'Height of the light' : 'Light to wall'}
+    label={ceiling ? 'Height of the light' : s.mode === 'corner' ? 'Light to corner' : 'Light to wall'}
     unit=" mm"
     min={ceiling ? 45 : 60}
     max={ceiling ? Math.max(s.disc_height - 25, 50) : 220}
     bind:value={s.led_height}
     onchange={change}
-    hint={ceiling ? 'Closer to the disc makes the picture larger.' : ''}
+    hint={ceiling ? 'Closer to the disc makes the picture larger.' : s.mode === 'corner' ? 'Further out lights more of both walls.' : ''}
   />
-  {#if s.mode === 'wall'}
+  {#if !ceiling}
     <Slider label="Tallest shade" unit=" %" min={60} max={95} show={(v) => v * 100} read={(v) => v / 100} bind:value={s.reach} onchange={change} hint="Of the light's height. Taller reaches further out, where the shadow gets softer." />
   {/if}
+  {#if !ceiling && !s.placement.surround}
+    <Toggle
+      label="Black out the rest"
+      hint="The shade goes on up past the light, so light only leaves through the picture. Posts in the corners, two bridges wide, hold the upper part; you see them as lines on the wall."
+      checked={s.blackout}
+      onpick={(v) => set(() => (s.blackout = v))}
+    />
+  {/if}
   <Slider label="Wall thickness" unit=" mm" step={0.1} min={0.8} max={4} bind:value={s.thickness} onchange={change} />
+</section>
+
+{#if !ceiling && s.placement.layout === 'flat'}
+  <section>
+    <h3>Picture on the cover</h3>
+    <Choice
+      label="Picture on the cover"
+      hidden
+      value={s.cover_picture}
+      options={[
+        { value: 'none', label: 'Plain' },
+        { value: 'inlay', label: 'Two colours' },
+        { value: 'glued', label: 'Glued on' },
+      ]}
+      onpick={(v) => set(() => (s.cover_picture = v))}
+    />
+    <p class="note">
+      {s.cover_picture === 'none'
+        ? 'The lamp hides the middle of the shadow. The cover can show that part instead.'
+        : s.cover_picture === 'inlay'
+          ? 'Printed into the cover with a second filament. In the 3MF file, cover and picture are one object with two parts.'
+          : 'For one filament at a time: the pieces are printed on their own and glued into shallow pockets in the cover.'}
+      {#if s.cover_picture !== 'none' && s.magnets}Another picture then needs another cover.{/if}
+    </p>
+  </section>
+{/if}
+
+{#if !ceiling}
+  <section>
+    <h3>Light holder</h3>
+    <Toggle
+      label="Hold the light in a clear tube"
+      hint="A bought piece of acrylic or similar tube takes the place of the two printed arms, so they throw no stripes into the shadow."
+      checked={s.clear_tube}
+      onpick={(v) => set(() => (s.clear_tube = v))}
+    />
+    {#if s.clear_tube}
+      <div class="group" transition:slide={open}>
+        <Slider label="Outside diameter" unit=" mm" step={0.5} min={s.led_d + 6} max={30} bind:value={() => s.tube_outer, (v) => { s.tube_outer = v; s.tube_inner = Math.min(s.tube_inner, v - 1); }} onchange={change} />
+        <Slider label="Inside diameter" unit=" mm" step={0.5} min={s.led_d + 5} max={s.tube_outer - 1} bind:value={s.tube_inner} onchange={change} />
+        <Slider label="Length" unit=" mm" min={15} max={150} bind:value={s.tube_length} onchange={change} hint="5 mm at each end sit in printed holders. Longer keeps the foot further away from the light." />
+      </div>
+    {/if}
+  </section>
+{/if}
+
+<section>
+  <h3>Sharpness</h3>
+  <Slider label="Glowing spot in the LED" unit=" mm" step={0.1} min={0.3} max={3} bind:value={s.led_spot} onchange={change} hint="The yellow spot you see in the LED when it is off. The smaller it is, the sharper the shadow: buy a clear LED, not a frosted one. This only changes the preview. A wider shade or a smaller picture sharpens it too." />
 </section>
 
 <section>
@@ -134,7 +189,7 @@
   <p class="note">
     {s.power === 'battery'
       ? 'A bought battery holder goes in from behind. No cable on the wall.'
-      : 'A small USB-C socket board at the bottom; the button moves to the side. The LED needs a resistor.'}
+      : `A small USB-C socket board at the bottom; the button moves to the ${s.mode === 'corner' ? 'top' : 'side'}. The LED needs a resistor.`}
   </p>
 </section>
 
@@ -162,6 +217,19 @@
     <div class="group" transition:slide={open}>
       <Slider label="Magnet diameter" unit=" mm" step={0.5} min={3} max={10} bind:value={s.magnet_d} onchange={change} />
       <Slider label="Magnet thickness" unit=" mm" step={0.1} min={1} max={2.4} bind:value={s.magnet_h} onchange={change} />
+      <Toggle
+        label="Glue tabs on the frame"
+        hint="Tabs stand up along the shade, so the frame sits straight and has more to glue. The shade's closed edge gets taller by their height to hide them."
+        checked={s.frame_tabs}
+        onpick={(v) => set(() => (s.frame_tabs = v))}
+      />
+      {#if s.frame_tabs}
+        <div class="group" transition:slide={open}>
+          <Slider label="Tab height" unit=" mm" min={2} max={20} bind:value={s.tab_height} onchange={change} />
+          <Slider label="Tab width" unit=" mm" min={4} max={room} bind:value={() => Math.min(s.tab_width, room), (v) => (s.tab_width = v)} onchange={change} hint="At most a whole side of the shade, or a quarter of a round one." />
+          <Slider label="Tab thickness" unit=" mm" step={0.1} min={0.8} max={3.4} bind:value={s.tab_thickness} onchange={change} hint="What is left of the frame's 3.4 mm becomes a chamfer at the foot of the tabs." />
+        </div>
+      {/if}
     </div>
   {/if}
 </section>

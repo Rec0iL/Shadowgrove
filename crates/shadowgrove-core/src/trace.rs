@@ -7,38 +7,62 @@ pub type Loop = Vec<[f64; 2]>;
 /// Closed outlines in mm with material on their left: outer ones counter-clockwise, holes
 /// clockwise. The border of the field closes them; points on it lie on it exactly.
 pub fn outlines(f: &Field) -> Vec<Loop> {
-    let (pw, ph) = (f.w + 2, f.h + 2);
+    strip(f, 0, f.w - 1)
+}
+
+/// The same between two columns, as if the field ended there. What two strips next to each other
+/// have at the column they share fits together.
+pub fn strip(f: &Field, first: usize, last: usize) -> Vec<Loop> {
+    let w = last - first + 1;
+    let (pw, ph) = (w + 2, f.h + 2);
     let value = |i: usize, j: usize| {
-        if i == 0 || j == 0 || i > f.w || j > f.h { 0.0 } else { f64::from(f.v[(j - 1) * f.w + i - 1]) }
+        if i == 0 || j == 0 || i > w || j > f.h { 0.0 } else { f64::from(f.v[(j - 1) * f.w + first + i - 1]) }
     };
     // Every grid edge the outline crosses has one successor. Edge 2n starts at node n to the
     // right, 2n + 1 upwards.
     let mut next = vec![u32::MAX; pw * ph * 2];
+    let mut starts: Vec<usize> = Vec::new();
+    let (mut low, mut high) = (vec![0u64; pw.div_ceil(64) + 1], vec![0u64; pw.div_ceil(64) + 1]);
     for j in 0..ph - 1 {
-        for i in 0..pw - 1 {
-            let s = |x: usize, y: usize| usize::from(value(x, y) > 0.5);
-            let case = s(i, j) | s(i + 1, j) << 1 | s(i + 1, j + 1) << 2 | s(i, j + 1) << 3;
-            if case == 0 || case == 15 {
-                continue;
+        std::mem::swap(&mut low, &mut high);
+        high.fill(0);
+        if j < f.h {
+            for (i, &v) in f.v[j * f.w + first..=j * f.w + last].iter().enumerate() {
+                high[(i + 1) / 64] |= u64::from(v > 0.5) << ((i + 1) % 64);
             }
-            let n = j * pw + i;
-            let (b, l, r, t) = (2 * n, 2 * n + 1, 2 * (n + 1) + 1, 2 * (n + pw));
-            let mut go = |from: usize, to: usize| next[from] = to as u32;
-            match case {
-                1 => go(b, l),
-                2 => go(r, b),
-                3 => go(r, l),
-                4 => go(t, r),
-                5 => { go(b, l); go(t, r) }
-                6 => go(t, b),
-                7 => go(t, l),
-                8 => go(l, t),
-                9 => go(b, t),
-                10 => { go(r, b); go(l, t) }
-                11 => go(r, t),
-                12 => go(l, r),
-                13 => go(b, r),
-                _ => go(l, b),
+        }
+        for k in 0..low.len() - 1 {
+            // Squares whose corners are not all alike, 64 at a time.
+            let [a, b] = [&low, &high].map(|r| (r[k], r[k] >> 1 | r[k + 1] << 63));
+            let mut mixed = (a.0 | a.1 | b.0 | b.1) & !(a.0 & a.1 & b.0 & b.1);
+            while mixed != 0 {
+                let bit = mixed.trailing_zeros() as usize;
+                mixed &= mixed - 1;
+                let i = k * 64 + bit;
+                let s = |row: u64| (row >> bit & 1) as usize;
+                let case = s(a.0) | s(a.1) << 1 | s(b.1) << 2 | s(b.0) << 3;
+                let n = j * pw + i;
+                let (b, l, r, t) = (2 * n, 2 * n + 1, 2 * (n + 1) + 1, 2 * (n + pw));
+                let mut go = |from: usize, to: usize| {
+                    next[from] = to as u32;
+                    starts.push(from);
+                };
+                match case {
+                    1 => go(b, l),
+                    2 => go(r, b),
+                    3 => go(r, l),
+                    4 => go(t, r),
+                    5 => { go(b, l); go(t, r) }
+                    6 => go(t, b),
+                    7 => go(t, l),
+                    8 => go(l, t),
+                    9 => go(b, t),
+                    10 => { go(r, b); go(l, t) }
+                    11 => go(r, t),
+                    12 => go(l, r),
+                    13 => go(b, r),
+                    _ => go(l, b),
+                }
             }
         }
     }
@@ -48,19 +72,20 @@ pub fn outlines(f: &Field) -> Vec<Loop> {
         let (a, b) = (value(i, j), value(i2, j2));
         // Kept off the nodes, so no two points of an outline fall together.
         let t = ((0.5 - a) / (b - a)).clamp(0.02, 0.98);
-        let place = |lo: usize, hi: usize, size: usize, step: f64| {
+        let place = |lo: usize, hi: usize, first: usize, size: usize, step: f64| {
             if lo == 0 && hi == 1 {
-                0.0
+                first as f64 * step
             } else if hi > size && lo != hi {
-                (size - 1) as f64 * step
+                (first + size - 1) as f64 * step
             } else {
-                (lo as f64 - 1.0 + t * (hi - lo) as f64) * step
+                ((first + lo) as f64 - 1.0 + t * (hi - lo) as f64) * step
             }
         };
-        [place(i, i2, f.w, f.dx), place(j, j2, f.h, f.dy)]
+        [place(i, i2, first, w, f.dx), place(j, j2, 0, f.h, f.dy)]
     };
     let mut loops = Vec::new();
-    for start in 0..next.len() {
+    starts.sort_unstable();
+    for start in starts {
         if next[start] == u32::MAX {
             continue;
         }
@@ -76,8 +101,8 @@ pub fn outlines(f: &Field) -> Vec<Loop> {
         if pts.len() > 1 && pts.first() == pts.last() {
             pts.pop();
         }
-        let size = [(f.w - 1) as f64 * f.dx, (f.h - 1) as f64 * f.dy];
-        let pts = simplify(&pts, f.dx.min(f.dy) * 0.25, size);
+        let ends = [[first as f64 * f.dx, last as f64 * f.dx], [0.0, (f.h - 1) as f64 * f.dy]];
+        let pts = simplify(&pts, f.dx.min(f.dy) * 0.25, ends);
         if pts.len() >= 3 && area(&pts).abs() > f.dx * f.dy * 0.5 {
             loops.push(pts);
         }
@@ -91,13 +116,13 @@ pub fn area(p: &[[f64; 2]]) -> f64 {
 
 /// Douglas-Peucker on a closed outline. Points where it meets or leaves the border stay, so the
 /// two ends of a shade that closes on itself still match.
-fn simplify(p: &[[f64; 2]], tol: f64, size: [f64; 2]) -> Loop {
+fn simplify(p: &[[f64; 2]], tol: f64, ends: [[f64; 2]; 2]) -> Loop {
     let n = p.len();
     if n < 4 {
         return p.to_vec();
     }
     let borders = |q: [f64; 2]| {
-        [q[0] == 0.0, q[0] == size[0], q[1] == 0.0, q[1] == size[1]]
+        [q[0] == ends[0][0], q[0] == ends[0][1], q[1] == ends[1][0], q[1] == ends[1][1]]
     };
     let mut fixed: Vec<usize> = (0..n)
         .filter(|&i| {

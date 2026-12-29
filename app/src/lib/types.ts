@@ -1,6 +1,7 @@
 /** The engine's spec and answers, as JSON (crates/shadowgrove-core/src/spec.rs, shade.rs). */
 export type Mode = 'wall' | 'corner' | 'ceiling';
 export type Power = 'battery' | 'usb_c';
+export type CoverPicture = 'none' | 'inlay' | 'glued';
 export type Vec3 = [number, number, number];
 
 export interface Placement {
@@ -12,6 +13,7 @@ export interface Placement {
   ring_height: number;
   ring_repeat: number;
   invert: boolean;
+  surround: boolean;
   threshold: number;
   smooth: number;
 }
@@ -22,11 +24,11 @@ export interface Spec {
   one_piece: boolean;
   half: number;
   led_height: number;
+  viewer: number;
   reach: number;
+  blackout: boolean;
   disc_height: number;
   ceiling: number;
-  corner: number;
-  corner_side: 'left' | 'right';
   thickness: number;
   placement: Placement;
   hidden: number;
@@ -40,8 +42,18 @@ export interface Spec {
   magnets: boolean;
   magnet_d: number;
   magnet_h: number;
+  frame_tabs: boolean;
+  tab_height: number;
+  tab_width: number;
+  tab_thickness: number;
   clearance: number;
   led_d: number;
+  led_spot: number;
+  clear_tube: boolean;
+  tube_outer: number;
+  tube_inner: number;
+  tube_length: number;
+  cover_picture: CoverPicture;
   bed: Vec3;
   cell: number;
 }
@@ -65,6 +77,8 @@ export interface PartHead {
   triangles: number;
   size: Vec3;
   turn: number[][];
+  /** Printed inside the part before it. */
+  inside: boolean;
   fits: boolean;
   closed: boolean;
   grams: number;
@@ -80,6 +94,10 @@ export interface Report {
   loose: number;
   crumbs: number;
   bridges: [Vec3, Vec3][];
+  /** Of the bridges: those that only share the weight. */
+  braces: number;
+  /** Pieces still held by too little. */
+  weak: number;
   behind_base: number;
   out_of_reach: number;
   dead_zone: [number, number][];
@@ -95,6 +113,40 @@ export interface Built {
   notes: string[];
   least_half: number;
   switch: { angle: number; z: number; from: number };
+  steps: Step[];
+  needs: Need[];
+  kit: Kit;
+}
+/** Something to buy. */
+export interface Need {
+  id: string;
+  count: number;
+  name: string;
+  text: string;
+}
+/** One step of building the lamp. */
+export interface Step {
+  id: string;
+  title: string;
+  text: string;
+}
+/** Where the bought things go; explained in the engine's base.rs. */
+export interface Kit {
+  floor: number;
+  foot: number;
+  base_half: number;
+  base_height: number;
+  switch_wall: number;
+  nut: number;
+  deep: number;
+  magnets: [number, number][];
+  hook: [number, number];
+  stem: number;
+  arms: number;
+  /** Outer and inner radius, lower and upper end. */
+  tube: [number, number, number, number] | null;
+  bay: [Vec3, Vec3] | null;
+  usb: [number, number] | null;
 }
 
 /** Darkness per pixel, rows from the top. */
@@ -102,6 +154,8 @@ export interface Ink {
   w: number;
   h: number;
   data: Uint8Array;
+  /** Pixels from the middle to the edge of a round picture; 0 for one that fills its rectangle. */
+  round: number;
 }
 
 export const DEFAULTS: Spec = {
@@ -110,11 +164,11 @@ export const DEFAULTS: Spec = {
   one_piece: false,
   half: 50,
   led_height: 100,
+  viewer: 2000,
   reach: 0.9,
+  blackout: false,
   disc_height: 110,
   ceiling: 1700,
-  corner: 180,
-  corner_side: 'right',
   thickness: 2,
   placement: {
     layout: 'flat',
@@ -125,6 +179,7 @@ export const DEFAULTS: Spec = {
     ring_height: 230,
     ring_repeat: 1,
     invert: false,
+    surround: false,
     threshold: 0.5,
     smooth: 0,
   },
@@ -139,8 +194,18 @@ export const DEFAULTS: Spec = {
   magnets: true,
   magnet_d: 6,
   magnet_h: 2,
+  frame_tabs: false,
+  tab_height: 5,
+  tab_width: 24,
+  tab_thickness: 1.6,
   clearance: 0.2,
   led_d: 5,
+  led_spot: 1.6,
+  clear_tube: false,
+  tube_outer: 20,
+  tube_inner: 16,
+  tube_length: 40,
+  cover_picture: 'none',
   bed: [250, 250, 250],
   cell: 0.15,
 };

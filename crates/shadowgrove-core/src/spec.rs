@@ -2,6 +2,10 @@
 //!
 //! Lamp coordinates: z runs along the lamp's axis, away from the surface the base sits on (z = 0).
 //! For a wall lamp x points right and y up, as seen by someone looking at the wall.
+//!
+//! In a corner z runs out along the middle between the walls: they are the planes z = |x|. All
+//! heights are then measured over the wall, z - |x|. That fold keeps the light's rays straight, so
+//! everything worked out for one flat wall holds here too, only `wide` times as wide.
 
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub enum Mode {
     /// Hangs on a wall and throws its picture on that wall.
     Wall,
-    /// Hangs beside a corner; the picture runs on over the second wall.
+    /// Sits in a corner, folded round it: a diamond from the front, its picture on both walls.
     Corner,
     /// Stands on a table and throws its picture up to the ceiling.
     Ceiling,
@@ -25,18 +29,22 @@ pub enum Power {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Side {
-    Left,
-    Right,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum Layout {
     /// One picture, placed on the wall.
     Flat,
     /// A strip wrapped round the lamp, its bottom edge towards the lamp.
     Ring,
+}
+
+/// Whether the cover shows the part of the picture the lamp hides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverPicture {
+    None,
+    /// Flush in the cover, printed with it in a second colour.
+    Inlay,
+    /// Printed on its own and glued into shallow pockets.
+    Glued,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -51,6 +59,8 @@ pub struct Placement {
     pub ring_height: f64,
     pub ring_repeat: u32,
     pub invert: bool,
+    /// Shadow, not light, all round the picture.
+    pub surround: bool,
     /// Darkness from which a point counts as shadow, 0 to 1.
     pub threshold: f64,
     /// Blur before the threshold, in picture pixels.
@@ -68,6 +78,7 @@ impl Default for Placement {
             ring_height: 230.0,
             ring_repeat: 1,
             invert: false,
+            surround: false,
             threshold: 0.5,
             smooth: 0.0,
         }
@@ -86,15 +97,16 @@ pub struct Spec {
     pub half: f64,
     /// Height of the light over the surface the base sits on.
     pub led_height: f64,
+    /// From a corner to the eye of whoever looks straight into it: from there its picture is right.
+    pub viewer: f64,
     /// The tallest the shade may get, as a share of the light's height (wall and corner).
     pub reach: f64,
+    /// The shade goes on past the light as a closed band, so light only leaves through the picture.
+    pub blackout: bool,
     /// Height of the picture disc (ceiling).
     pub disc_height: f64,
     /// From the table to the ceiling.
     pub ceiling: f64,
-    /// From the lamp's axis to the second wall.
-    pub corner: f64,
-    pub corner_side: Side,
     pub thickness: f64,
     pub placement: Placement,
     /// 0: plain shade. Up to 1: folded along the light's rays, so the picture hides in it.
@@ -112,9 +124,23 @@ pub struct Spec {
     pub magnets: bool,
     pub magnet_d: f64,
     pub magnet_h: f64,
+    /// Tabs on the magnet frame that stand up along the shade: more to glue, and it sits straight.
+    pub frame_tabs: bool,
+    /// How far they stand up from the frame, how long they are along the shade, how thick.
+    pub tab_height: f64,
+    pub tab_width: f64,
+    pub tab_thickness: f64,
     /// Extra on every hole something goes into.
     pub clearance: f64,
     pub led_d: f64,
+    /// Width of the spot in the LED that glows. Only the preview's shadow depends on it.
+    pub led_spot: f64,
+    /// A bought clear tube holds the LED, not two printed arms (wall and corner).
+    pub clear_tube: bool,
+    pub tube_outer: f64,
+    pub tube_inner: f64,
+    pub tube_length: f64,
+    pub cover_picture: CoverPicture,
     /// Bed of the printer: width, depth, height.
     pub bed: [f64; 3],
     /// Raster the shade is worked out on.
@@ -129,11 +155,11 @@ impl Default for Spec {
             one_piece: false,
             half: 50.0,
             led_height: 100.0,
+            viewer: 2000.0,
             reach: 0.9,
+            blackout: false,
             disc_height: 110.0,
             ceiling: 1700.0,
-            corner: 180.0,
-            corner_side: Side::Right,
             thickness: 2.0,
             placement: Placement::default(),
             hidden: 0.0,
@@ -147,8 +173,18 @@ impl Default for Spec {
             magnets: true,
             magnet_d: 6.0,
             magnet_h: 2.0,
+            frame_tabs: false,
+            tab_height: 5.0,
+            tab_width: 24.0,
+            tab_thickness: 1.6,
             clearance: 0.2,
             led_d: 5.0,
+            led_spot: 1.6,
+            clear_tube: false,
+            tube_outer: 20.0,
+            tube_inner: 16.0,
+            tube_length: 40.0,
+            cover_picture: CoverPicture::None,
             bed: [250.0, 250.0, 250.0],
             cell: 0.15,
         }
@@ -159,6 +195,8 @@ pub const FLOOR: f64 = 2.4;
 pub const COVER: f64 = 3.2;
 /// Gap between the base and a shade that lifts off.
 pub const SLIDE: f64 = 0.3;
+/// From the light to the upper edge of a blacked-out shade; the lamp's cap ends below it.
+pub const OVER: f64 = 14.0;
 
 impl Spec {
     /// Brings every value into the range the geometry can deal with. Returns what was moved.
@@ -170,6 +208,9 @@ impl Spec {
         if self.sides != 0 {
             self.sides = self.sides.clamp(3, 8);
         }
+        if self.cornered() {
+            (self.sides, self.one_piece, self.hidden) = (4, false, 0.0);
+        }
         fix(&mut self.thickness, 0.8, 5.0, 2.0);
         fix(&mut self.min_width, 0.2, 5.0, 0.8);
         fix(&mut self.bridge_width, 0.4, 6.0, 1.0);
@@ -180,6 +221,8 @@ impl Spec {
         fix(&mut self.magnet_h, 1.0, 2.4, 2.0);
         fix(&mut self.clearance, 0.0, 0.6, 0.2);
         fix(&mut self.led_d, 3.0, 10.0, 5.0);
+        fix(&mut self.led_spot, 0.2, 4.0, 1.6);
+        fix(&mut self.viewer, 500.0, 10000.0, 2000.0);
         fix(&mut self.hidden, 0.0, 1.0, 0.0);
         fix(&mut self.cell, 0.08, 1.0, 0.15);
         fix(&mut self.reach, 0.4, 0.95, 0.9);
@@ -188,15 +231,33 @@ impl Spec {
             notes.push(format!("The shade was widened to {} mm so the electronics fit in the base.", least * 2.0));
         }
         fix(&mut self.half, least, 140.0, least);
+        fix(&mut self.tab_height, 2.0, 20.0, 5.0);
+        let room = self.tab_room();
+        fix(&mut self.tab_width, 4.0, room, 24.0);
+        fix(&mut self.tab_thickness, 0.8, crate::base::FRAME, 1.6);
         let hb = self.strip();
-        fix(&mut self.led_height, hb + 25.0, 260.0, 100.0);
+        // In a corner the cover rises to both sides of the stem.
+        let above = if self.cornered() { 36.0 } else { 25.0 };
+        fix(&mut self.led_height, hb + above, 260.0, 100.0);
         if self.mode == Mode::Ceiling {
             fix(&mut self.disc_height, hb + 45.0, 260.0, 110.0);
             self.led_height = self.led_height.clamp(hb + 12.0, self.disc_height - 25.0);
             fix(&mut self.ceiling, self.disc_height + 300.0, 6000.0, 1700.0);
         }
-        let widest = self.half / self.half_angle().cos() + self.thickness * 2.0;
-        fix(&mut self.corner, widest + 10.0, 1500.0, 180.0);
+        // Inside there is room for the LED and for its legs beside it.
+        let bore = (self.led_d + 5.0).max(10.0);
+        fix(&mut self.tube_outer, bore + 1.0, 30.0, 20.0);
+        fix(&mut self.tube_inner, bore, self.tube_outer - 1.0, 16.0);
+        fix(&mut self.tube_length, 10.0, 300.0, 40.0);
+        if self.tubed() {
+            let [least, most] = crate::base::tube_range(&self);
+            if self.tube_length < least {
+                notes.push(format!("The clear tube has to be {least} mm long here: with a shorter one its foot would shade the picture."));
+            } else if self.tube_length > most {
+                notes.push(format!("The clear tube can only be {most} mm long here: there is no room for a longer one under the light."));
+            }
+            self.tube_length = self.tube_length.max(least).min(most);
+        }
         for v in &mut self.bed {
             fix(v, 80.0, 1000.0, 250.0);
         }
@@ -212,6 +273,35 @@ impl Spec {
         (self, notes)
     }
 
+    pub fn cornered(&self) -> bool {
+        self.mode == Mode::Corner
+    }
+
+    /// How much further something reaches along the wall than across the room, and up from the
+    /// wall along z than straight up.
+    pub fn wide(&self) -> f64 {
+        if self.cornered() { std::f64::consts::SQRT_2 } else { 1.0 }
+    }
+
+    /// Where the viewer sees a point of the wall. A corner's walls come towards them, and the
+    /// picture hangs flat across the fold for their eye.
+    pub fn seen(&self, x: f64, y: f64) -> [f64; 2] {
+        let d = self.viewer;
+        let k = if self.cornered() { d / (d - x.abs()).max(d / 20.0) } else { 1.0 };
+        [x * k, y * k]
+    }
+
+    /// The point of the wall that the viewer sees there; a corner's is x.abs() out of the fold.
+    pub fn unseen(&self, x: f64, y: f64) -> [f64; 2] {
+        let k = if self.cornered() { self.viewer / (self.viewer + x.abs()) } else { 1.0 };
+        [x * k, y * k]
+    }
+
+    /// In a corner the four sides stand on their tips.
+    pub fn turned(&self) -> f64 {
+        if self.cornered() { std::f64::consts::FRAC_PI_4 } else { 0.0 }
+    }
+
     pub fn round(&self) -> bool {
         self.sides == 0
     }
@@ -219,6 +309,21 @@ impl Spec {
     /// Whether the shade stands as one piece (a folded shade has no flat panels).
     pub fn standing(&self) -> bool {
         self.round() || self.one_piece || self.hidden > 0.0
+    }
+
+    /// A ceiling lamp's sides are closed anyway.
+    pub fn blacked_out(&self) -> bool {
+        (self.blackout || self.placement.surround) && self.mode != Mode::Ceiling
+    }
+
+    /// Under a ceiling the LED sits right on the stem: nothing is beside it.
+    pub fn tubed(&self) -> bool {
+        self.clear_tube && self.mode != Mode::Ceiling
+    }
+
+    /// Only a picture on the wall goes on behind the lamp: a ring has nothing but its ground there.
+    pub fn pictured_cover(&self) -> bool {
+        self.cover_picture != CoverPicture::None && self.mode != Mode::Ceiling && self.placement.layout == Layout::Flat
     }
 
     /// Half the angle one flat side spans; 0 for round.
@@ -233,7 +338,22 @@ impl Spec {
 
     /// Height of the base with its cover.
     pub fn base_height(&self) -> f64 {
-        (self.nut().max(self.switch_head) + 1.0 + FLOOR + COVER).max(26.0)
+        let button = self.nut().max(self.switch_head);
+        if self.cornered() {
+            // The button lies in the fold, the batteries flat on one wall.
+            let bay = if self.power == Power::Battery { crate::base::BAY_TOP * self.wide() } else { 0.0 };
+            return (self.switch_z() + button / 2.0 + 0.5).max(bay) + self.cover();
+        }
+        (button + 1.0 + FLOOR + COVER).max(26.0)
+    }
+
+    /// Thickness of floor and cover, measured along z.
+    pub fn floor(&self) -> f64 {
+        FLOOR * self.wide()
+    }
+
+    pub fn cover(&self) -> f64 {
+        COVER * self.wide()
     }
 
     pub fn base_half(&self) -> f64 {
@@ -242,15 +362,29 @@ impl Spec {
 
     /// Height of the magnet frame lying on the base.
     pub fn frame_height(&self) -> f64 {
-        self.magnet_h + 1.2
+        (self.magnet_h + 1.2) * self.wide()
     }
 
-    /// Up to here the shade is a closed band.
+    /// How much longer a side is along its lower edge than seen from above: a corner's go up the walls.
+    pub fn slant(&self) -> f64 {
+        if self.cornered() { 1.5f64.sqrt() } else { 1.0 }
+    }
+
+    /// The widest glue tab: a whole side, or a quarter of a round lamp.
+    pub fn tab_room(&self) -> f64 {
+        self.half * self.slant() * if self.round() { std::f64::consts::SQRT_2 } else { 2.0 * self.half_angle().tan() }
+    }
+
+    /// Up to here the shade is a closed band; it hides the frame and its tabs from the light.
     pub fn strip(&self) -> f64 {
-        self.base_height() + if self.magnets { self.frame_height() + 0.8 } else { 1.0 }
+        let tab = if self.frame_tabs { self.tab_height } else { 0.0 };
+        self.base_height() + if self.magnets { self.frame_height() + tab + 0.8 } else { 1.0 }
     }
 
     pub fn switch_z(&self) -> f64 {
+        if self.cornered() {
+            return self.floor() + self.nut().max(self.switch_head) / 2.0 * self.wide() + 0.5;
+        }
         FLOOR + (self.base_height() - FLOOR - COVER) / 2.0
     }
 }

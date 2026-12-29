@@ -33,7 +33,7 @@ export async function inkFrom(url: string): Promise<Ink> {
   if (clear > data.length * 0.02 && solid > 0 && light / solid > 150) {
     for (let i = 0; i < data.length; i++) data[i] = px[i * 4 + 3];
   }
-  return trim({ w, h, data });
+  return trim({ w, h, data, round: 0 });
 }
 
 /** Without the empty border, so size and middle are the drawing's own. */
@@ -53,7 +53,7 @@ function trim(p: Ink): Ink {
   const [w, h] = [x1 - x0 + 1, y1 - y0 + 1];
   const data = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) data.set(p.data.subarray((y + y0) * p.w + x0, (y + y0) * p.w + x0 + w), y * w);
-  return { w, h, data };
+  return { w, h, data, round: 0 };
 }
 
 /** Paints ink into a canvas in the text's colour, scaled to fit. */

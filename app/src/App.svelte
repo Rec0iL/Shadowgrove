@@ -4,6 +4,8 @@
   import { Room, type View } from './lib/scene';
   import { studio } from './lib/state.svelte';
   import Choice from './ui/Choice.svelte';
+  import Guide from './ui/Guide.svelte';
+  import Imprint, { LEGAL } from './ui/Imprint.svelte';
   import icon from '../../branding/icon.svg?inline';
   import Icon, { type IconName } from './ui/Icon.svelte';
   import LampTab from './ui/LampTab.svelte';
@@ -25,6 +27,9 @@
   let dropping = $state(false);
   let showBridges = $state(false);
   let ready = $state(false);
+  /** Page the build guide opens on; 0 is the list of what is needed. */
+  let building = $state(false);
+  let imprint = $state(false);
 
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ms = (v: number) => (calm ? 0 : v);
@@ -69,14 +74,25 @@
         text: `${pct(report.out_of_reach)} of the picture is further out than the lamp can show.`,
         act: { label: 'Fit to lamp', go: fit },
       });
-    if (report.behind_base > 0.45)
+    if (report.behind_base > 0.45 && studio.spec.cover_picture === 'none')
       out.push({ id: 'behind', level: 'info', icon: 'alert', text: `The lamp itself covers ${pct(report.behind_base)} of the picture. Make it larger or move it.` });
+    if (report.weak > 0)
+      out.push({
+        id: 'weak',
+        level: 'warn',
+        icon: 'alert',
+        text: `${report.weak === 1 ? '1 heavy piece hangs' : `${report.weak} heavy pieces hang`} on too little. Make the bridges wider or the wall thicker.`,
+      });
+    const ties = report.bridges.length - report.braces;
     if (report.bridges.length > 0)
       out.push({
         id: 'bridges',
         level: 'info',
         icon: 'bridge',
-        text: report.bridges.length === 1 ? '1 loose bit is held by a bridge.' : `${report.bridges.length} loose bits are held by bridges.`,
+        text: [
+          ties > 0 && (ties === 1 ? '1 loose bit is held by a bridge.' : `${ties} loose bits are held by bridges.`),
+          report.braces > 0 && (report.braces === 1 ? '1 more bar shares the weight.' : `${report.braces} more bars share the weight.`),
+        ].filter(Boolean).join(' '),
         act: { label: showBridges ? 'Hide them' : 'Show them', go: () => (showBridges = !showBridges) },
       });
     for (const n of studio.base?.notes ?? []) out.push({ id: n, level: 'info', icon: 'alert', text: n });
@@ -150,10 +166,11 @@
     if (r) {
       r.onframe = () => tick++;
       r.onswitch = press;
-      studio.onbuilt = (kind, built, fine) => {
-        r.setBuilt(kind, built, fine);
-        if (kind === 'shade') ready = true;
+      studio.onaim = (spec, ink) => {
+        r.aim(spec, ink);
+        ready = true;
       };
+      studio.onbuilt = (kind, built) => r.setBuilt(kind, built);
     }
     void studio.start();
     const size = () => {
@@ -245,7 +262,7 @@
     <div class="scroll">
       {#key tab}
         <div class="tab" in:fly={{ y: ms(12), duration: ms(260) }}>
-          {#if tab === 'picture'}<PictureTab onfit={fit} />{:else if tab === 'lamp'}<LampTab />{:else}<PrintTab />{/if}
+          {#if tab === 'picture'}<PictureTab onfit={fit} />{:else if tab === 'lamp'}<LampTab />{:else}<PrintTab onneeds={() => (building = true)} />{/if}
         </div>
       {/key}
     </div>
@@ -285,7 +302,17 @@
     <button class="tool big" title="Save this view as a picture" aria-label="Save this view as a picture" disabled={!ready} onclick={async () => studio.savePicture((await room?.snapshot()) ?? null)}><Icon name="camera" size={22} /></button>
   </div>
 
-  <a class="kofi" href="https://ko-fi.com/rec0il" target="_blank" rel="noopener" title="Support Shadowgrove on Ko-fi"><Icon name="cup" /><span>Support on Ko-fi</span></a>
+  <div class="foot">
+    <button class="pill" disabled={!studio.shade || !studio.base} onclick={() => (building = true)}><Icon name="build" />How to build</button>
+    <a class="pill kofi" href="https://ko-fi.com/rec0il" target="_blank" rel="noopener" title="Support Shadowgrove on Ko-fi"><Icon name="cup" /><span>Support on Ko-fi</span></a>
+    {#if LEGAL}<button class="pill" lang="de" onclick={() => (imprint = true)}>Impressum</button>{/if}
+  </div>
+
+  {#if building && studio.base && studio.shade}
+    <Guide base={studio.base} shade={studio.shade} extent={room?.extent() ?? 300} {dark} onclose={() => (building = false)} />
+  {/if}
+
+  {#if imprint}<Imprint onclose={() => (imprint = false)} />{/if}
 
   {#if studio.message}
     <p class="toast" role="status" transition:fly={{ y: ms(16), duration: ms(260) }}>{studio.message}</p>
@@ -356,6 +383,9 @@
   }
   .tools {
     display: flex;
+  }
+  .tool span {
+    display: grid;
   }
   .tool {
     display: grid;
@@ -474,10 +504,14 @@
   .lamp.on {
     color: var(--lamp);
   }
-  .kofi {
+  .foot {
     position: absolute;
     right: 14px;
     bottom: 14px;
+    display: flex;
+    gap: 8px;
+  }
+  .pill {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -491,7 +525,7 @@
     text-decoration: none;
     transition: color var(--quick);
   }
-  .kofi:hover {
+  .pill:hover:not(:disabled) {
     color: var(--text);
   }
   .toast {
@@ -563,9 +597,13 @@
     .big {
       width: 38px;
     }
-    .kofi {
+    .foot {
+      left: 10px;
       right: 10px;
       bottom: calc(54% + 10px);
+      justify-content: space-between;
+    }
+    .kofi {
       padding: 0 10px;
     }
     .kofi span {
