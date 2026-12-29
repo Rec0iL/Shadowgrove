@@ -285,6 +285,8 @@
     <button class="tool big" title="Save this view as a picture" aria-label="Save this view as a picture" disabled={!ready} onclick={async () => studio.savePicture((await room?.snapshot()) ?? null)}><Icon name="camera" size={22} /></button>
   </div>
 
+  <a class="kofi" href="https://ko-fi.com/rec0il" target="_blank" rel="noopener" title="Support Shadowgrove on Ko-fi"><Icon name="cup" /><span>Support on Ko-fi</span></a>
+
   {#if studio.message}
     <p class="toast" role="status" transition:fly={{ y: ms(16), duration: ms(260) }}>{studio.message}</p>
   {/if}
@@ -472,6 +474,26 @@
   .lamp.on {
     color: var(--lamp);
   }
+  .kofi {
+    position: absolute;
+    right: 14px;
+    bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 14px 0 11px;
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    color: var(--soft);
+    font-weight: 550;
+    text-decoration: none;
+    transition: color var(--quick);
+  }
+  .kofi:hover {
+    color: var(--text);
+  }
   .toast {
     position: absolute;
     bottom: 26px;
@@ -540,6 +562,15 @@
     }
     .big {
       width: 38px;
+    }
+    .kofi {
+      right: 10px;
+      bottom: calc(54% + 10px);
+      padding: 0 10px;
+    }
+    .kofi span {
+      position: absolute;
+      clip-path: inset(50%);
     }
     .checks {
       flex: none;

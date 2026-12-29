@@ -9,6 +9,8 @@ the shade, shows the real shadow in 3D and gives you the files for your 3D print
 
 Nothing to install, no account. Your pictures stay on your computer.
 
+[![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-support%20me-4ccaa2?logo=kofi&logoColor=white)](https://ko-fi.com/rec0il)
+
 ![Shadowgrove with a tree of life: settings on the left, the lamp and its shadow on the wall](branding/screenshot.jpg)
 
 ## What it does
@@ -50,6 +52,10 @@ cargo test --release          # follows the light through the finished parts
 - `crates/shadowgrove-web`: the engine's plain C interface for the browser
 - `app`: Svelte and three.js; the shadow you see is drawn from the printable parts themselves
 - `tools/make_logo.py`: draws the icon and the banner
+
+## Support
+
+Shadowgrove is free. If you like it, you can [buy me a coffee on Ko-fi](https://ko-fi.com/rec0il).
 
 ## The Grove family
 
