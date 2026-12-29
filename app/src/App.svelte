@@ -27,7 +27,7 @@
   let dropping = $state(false);
   let showBridges = $state(false);
   let ready = $state(false);
-  /** Page the build guide opens on; 0 is the list of what is needed. */
+  /** The build guide is open. */
   let building = $state(false);
   let imprint = $state(false);
 

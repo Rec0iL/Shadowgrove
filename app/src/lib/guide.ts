@@ -249,7 +249,9 @@ export class Bench {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(FOV, 1, 2, 30000);
-  private controls: OrbitControls;
+  private controls!: OrbitControls;
+  /** What is up: along the stem on the bench, along the wall once the lamp hangs there. */
+  private up?: THREE.Vector3;
   private sky = new THREE.HemisphereLight(0xfff8ee, 0x8f8a9c, 2);
   private key = new THREE.DirectionalLight(0xffffff, 1.9);
   private lamp = new THREE.PointLight(GLOW, 0, 0, 0);
@@ -275,7 +277,7 @@ export class Bench {
   private button!: Built['switch'];
   private act?: Scene;
   private extent = 300;
-  private flight?: { t: number; from: [THREE.Vector3, THREE.Vector3, number]; to: [THREE.Vector3, THREE.Vector3, number] };
+  private flight?: { t: number; from: [THREE.Vector3, THREE.Vector3, number, THREE.Vector3]; to: [THREE.Vector3, THREE.Vector3, number] };
   private dirty = true;
   private last = 0;
   private frame = 0;
@@ -287,13 +289,6 @@ export class Bench {
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.camera.up.set(0, 0, 1);
-    this.controls = new OrbitControls(this.camera, canvas);
-    this.controls.enableDamping = !calm();
-    this.controls.minDistance = 40;
-    this.controls.maxDistance = 16000;
-    this.controls.addEventListener('change', () => (this.dirty = true));
-    this.controls.addEventListener('start', () => (this.flight = undefined));
     this.key.position.set(-300, -500, 900);
     this.scene.add(this.sky, this.key, this.lamp, this.halo);
     this.frame = requestAnimationFrame(this.tick);
@@ -301,10 +296,37 @@ export class Bench {
 
   dispose() {
     cancelAnimationFrame(this.frame);
-    this.controls.dispose();
+    this.controls?.dispose();
     this.clear();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
+  }
+
+  /** Dragging turns the view round what is up; at a wall it stays in front of it, as in the designer. */
+  private steer(wall: boolean) {
+    const up = wall ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
+    const side = !wall ? Infinity : this.spec.mode === 'corner' ? 0.76 : 1.5;
+    if (!this.up?.equals(up)) {
+      // The controls take what is up from the camera, once, when they are made.
+      const [before, target] = [this.camera.up.clone(), this.controls?.target.clone()];
+      this.controls?.dispose();
+      this.camera.up.copy(up);
+      const c = (this.controls = new OrbitControls(this.camera, this.canvas));
+      if (this.up) this.camera.up.copy(before);
+      if (target) c.target.copy(target);
+      this.up = up;
+      c.enableDamping = !calm();
+      c.dampingFactor = 0.09;
+      c.minDistance = 40;
+      c.maxDistance = 16000;
+      c.addEventListener('change', () => (this.dirty = true));
+      c.addEventListener('start', () => {
+        this.flight = undefined;
+        this.camera.up.copy(up);
+      });
+    }
+    this.controls.maxAzimuthAngle = side;
+    this.controls.minAzimuthAngle = -side;
   }
 
   private clear() {
@@ -541,6 +563,7 @@ export class Bench {
   show(id: string, t: number, soon = !this.act) {
     // The first one is just there: there is no view yet to come from.
     this.act = script(id, this.kit, this.spec, this.button.angle);
+    this.steer(this.act.on.includes('ground') && this.spec.mode !== 'ceiling');
     this.seek(t);
     this.look(soon);
   }
@@ -633,7 +656,7 @@ export class Bench {
     const target = all.getCenter(new THREE.Vector3());
     const way = new THREE.Vector3(...act.from).normalize();
     // Measured across the view, so that a flat or a tall thing fills it as well as a round one.
-    const right = new THREE.Vector3(0, 0, 1).cross(way).normalize();
+    const right = this.up!.clone().cross(way).normalize();
     const up = way.clone().cross(right);
     const tan = Math.tan((FOV * Math.PI) / 360);
     let far = 0;
@@ -655,19 +678,19 @@ export class Bench {
     }
     // From the viewer's eye in a corner: anywhere else the picture is skewed.
     const d = mode === 'corner' ? viewer : fit(this.extent) / tan;
-    // A hair below the middle, so that up stays up.
-    return [new THREE.Vector3(0, -d * 1e-3, d), new THREE.Vector3(), (Math.atan(fit(this.extent) / d) * 360) / Math.PI];
+    return [new THREE.Vector3(0, 0, d), new THREE.Vector3(), (Math.atan(fit(this.extent) / d) * 360) / Math.PI];
   }
 
   private stand(eye: THREE.Vector3, target: THREE.Vector3, fov: number, soon: boolean) {
     if (soon || calm()) {
       this.camera.position.copy(eye);
+      this.camera.up.copy(this.up!);
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
       this.controls.target.copy(target);
       this.controls.update();
       this.flight = undefined;
-    } else this.flight = { t: 0, from: [this.camera.position.clone(), this.controls.target.clone(), this.camera.fov], to: [eye, target, fov] };
+    } else this.flight = { t: 0, from: [this.camera.position.clone(), this.controls.target.clone(), this.camera.fov, this.camera.up.clone()], to: [eye, target, fov] };
     this.dirty = true;
   }
 
@@ -683,15 +706,17 @@ export class Bench {
       this.controls.target.lerpVectors(f.from[1], f.to[1], ease(f.t));
       this.camera.fov = THREE.MathUtils.lerp(f.from[2], f.to[2], ease(f.t));
       this.camera.updateProjectionMatrix();
+      // Tilts over on the way from the bench to the wall. The controls' limits only count once it is there.
+      this.camera.up.lerpVectors(f.from[3], this.up!, ease(f.t)).normalize();
+      this.camera.lookAt(this.controls.target);
       if (f.t === 1) this.flight = undefined;
       this.dirty = true;
-    }
+    } else this.controls.update();
     if (this.playing) {
       this.seek(Math.min(this.t + dt / this.act.seconds, 1));
       if (this.t === 1) this.playing = false;
       this.ontime(this.t);
     }
-    this.controls.update();
     // A few rays a frame while the lamp is being hung: done before it goes on.
     if (this.act.on.includes('ground') && this.walls.cast(this.renderer, this.spec, 'lamp')) {
       for (const r of this.walls.all) r.mesh.material.uniforms.uCount.value = this.walls.rays.lamp;

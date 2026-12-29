@@ -90,6 +90,14 @@ class Studio {
   private pictureNo = 0;
   private pictures: Promise<void> = Promise.resolve();
 
+  /** Whether a dragged picture snaps: a habit of the user, not part of the project. */
+  snap = $state(localStorage.getItem('shadowgrove-snap') !== 'off');
+
+  setSnap(on: boolean) {
+    this.snap = on;
+    localStorage.setItem('shadowgrove-snap', on ? 'on' : 'off');
+  }
+
   async start() {
     try {
       const saved = localStorage.getItem(KEY);

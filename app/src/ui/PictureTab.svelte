@@ -183,7 +183,13 @@
     <Slider label="Repeats" min={1} max={8} bind:value={s.placement.ring_repeat} onchange={change} />
     <Slider label="Turn" unit="°" min={-180} max={180} bind:value={s.placement.rotation} onchange={change} />
   {:else}
-    <p class="note">Drag it, or pull its corners and the round handle. Hold Alt to stop it snapping.</p>
+    <p class="note">Drag it, or pull its corners and the round handle.</p>
+    <Toggle
+      label="Snap into place"
+      hint="To the lamp's middle, and to straight or 45° when you turn it. A line shows what it caught. Alt does the opposite while you hold it."
+      checked={studio.snap}
+      onpick={(v) => studio.setSnap(v)}
+    />
     <Slider label="Width" unit=" cm" min={ceiling ? 40 : 15} max={ceiling ? 500 : 150} show={(v) => v / 10} read={(v) => v * 10} bind:value={s.placement.width} onchange={change} />
     <Slider label="Sideways" unit=" cm" step={0.5} min={ceiling ? -150 : -50} max={ceiling ? 150 : 50} show={(v) => v / 10} read={(v) => v * 10} bind:value={s.placement.x} onchange={change} />
     <Slider label="Up and down" unit=" cm" step={0.5} min={ceiling ? -150 : -50} max={ceiling ? 150 : 50} show={(v) => v / 10} read={(v) => v * 10} bind:value={s.placement.y} onchange={change} />

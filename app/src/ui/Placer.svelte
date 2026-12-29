@@ -56,6 +56,22 @@
 
   let drag: { kind: 'move' | 'size' | 'turn'; at: P; x: number; y: number; width: number; rotation: number } | null = $state(null);
 
+  /** What the drag has snapped to: the lamp's middle across or up, or a straight angle. */
+  let caught = $state({ x: false, y: false, turn: false });
+  const guides = $derived.by(() => {
+    if (!drag) return [];
+    const far = room.extent() * 1.5;
+    // In steps, so they can bend round a corner of the room.
+    const line = (x: number, y: number, a: number): P[] =>
+      Array.from({ length: 41 }, (_, i) => (i / 20 - 1) * far).map((d) => [x + d * Math.cos(a), y + d * Math.sin(a)]);
+    const r = (pl.rotation * Math.PI) / 180;
+    return [
+      ...(caught.x ? [line(0, 0, Math.PI / 2)] : []),
+      ...(caught.y ? [line(0, 0, 0)] : []),
+      ...(caught.turn ? [line(pl.x, pl.y, r), line(pl.x, pl.y, r + Math.PI / 2)] : []),
+    ];
+  });
+
   function grab(e: PointerEvent, kind: 'move' | 'size' | 'turn') {
     if (e.button !== 0) return;
     // The push button lies under the picture and still wants to be pressed.
@@ -66,6 +82,7 @@
     const at = room.toWall(e);
     if (!at) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    caught = { x: false, y: false, turn: false };
     drag = { kind, at, x: pl.x, y: pl.y, width: pl.width, rotation: pl.rotation };
     e.preventDefault();
   }
@@ -74,10 +91,13 @@
     const at = drag && room.toWall(e);
     if (!drag || !at) return;
     const p = studio.spec.placement;
+    const snaps = studio.snap !== e.altKey;
     if (drag.kind === 'move') {
-      const snap = (v: number) => (Math.abs(v) < 6 && !e.altKey ? 0 : Math.round(v));
-      p.x = snap(drag.x + at[0] - drag.at[0]);
-      p.y = snap(drag.y + at[1] - drag.at[1]);
+      const [x, y] = [drag.x + at[0] - drag.at[0], drag.y + at[1] - drag.at[1]];
+      caught.x = snaps && Math.abs(x) < 6;
+      caught.y = snaps && Math.abs(y) < 6;
+      p.x = caught.x ? 0 : Math.round(x);
+      p.y = caught.y ? 0 : Math.round(y);
     } else {
       const from = (q: P): P => [q[0] - pl.x, q[1] - pl.y];
       const [a, b] = [from(drag.at), from(at)];
@@ -87,7 +107,8 @@
         let r = drag.rotation + ((Math.atan2(b[1], b[0]) - Math.atan2(a[1], a[0])) * 180) / Math.PI;
         r = ((((r + 180) % 360) + 360) % 360) - 180;
         const straight = Math.round(r / 45) * 45;
-        p.rotation = Math.abs(r - straight) < 3 && !e.altKey ? straight : Math.round(r);
+        caught.turn = snaps && Math.abs(r - straight) < 3;
+        p.rotation = caught.turn ? straight : Math.round(r);
       }
     }
     studio.changed(true);
@@ -121,6 +142,7 @@
     <path class="reach" d={path(bounds.reach)} />
     <path class="dead" d={path(bounds.dead_zone)} />
   {/if}
+  {#each guides as g, i (i)}<path class="guide" d={path(g, false)} />{/each}
   {#if pl.layout === 'flat'}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <path
@@ -193,6 +215,11 @@
   .dead {
     stroke-dasharray: none;
     opacity: 0.4;
+  }
+  .guide {
+    fill: none;
+    stroke: #ff2f9e;
+    stroke-width: 1.5;
   }
   .frame {
     fill: transparent;
