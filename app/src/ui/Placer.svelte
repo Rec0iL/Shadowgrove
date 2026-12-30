@@ -73,7 +73,7 @@
   });
 
   function grab(e: PointerEvent, kind: 'move' | 'size' | 'turn') {
-    if (e.button !== 0) return;
+    if (e.button !== 0) return room.pass(e);
     // The push button lies under the picture and still wants to be pressed.
     if (kind === 'move' && room.overSwitch(e)) {
       room.onswitch();
@@ -137,7 +137,8 @@
   }
 </script>
 
-<svg transition:fade={{ duration: 180 }} class={{ dragging: drag }}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<svg transition:fade={{ duration: 180 }} class={{ dragging: drag }} onwheel={(e) => room.pass(e)} oncontextmenu={(e) => e.preventDefault()}>
   {#if bounds}
     <path class="reach" d={path(bounds.reach)} />
     <path class="dead" d={path(bounds.dead_zone)} />

@@ -403,6 +403,12 @@ export class Room {
     this.frame = requestAnimationFrame(this.tick);
   }
 
+  /** The picture's frame lies over the canvas: what it has no use for goes on to the camera. */
+  pass(e: PointerEvent | WheelEvent) {
+    e.preventDefault();
+    this.canvas.dispatchEvent(e instanceof WheelEvent ? new WheelEvent(e.type, e) : new PointerEvent(e.type, e));
+  }
+
   dispose() {
     this.stopped = true;
     cancelAnimationFrame(this.frame);
