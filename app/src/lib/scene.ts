@@ -355,7 +355,7 @@ export class Room {
   private spread = 0;
   private press = 0;
   private inset = { left: 0, bottom: 0 };
-  private flight?: { t: number; from: [THREE.Vector3, THREE.Vector3, number]; to: [THREE.Vector3, THREE.Vector3, number] };
+  private flight?: { t: number; from: [THREE.Cylindrical, THREE.Vector3, number]; to: [THREE.Cylindrical, THREE.Vector3, number] };
   private dirty = true;
   private last = 0;
   private frame = 0;
@@ -675,7 +675,8 @@ export class Room {
     } else if (s.mode === 'ceiling') {
       if (view === 'front') {
         target.set(0, s.ceiling, 0);
-        eye.set(0, s.ceiling - away(this.extent()), 1);
+        // From the far side, so that the picture's top is at the top of the screen.
+        eye.set(0, s.ceiling - away(this.extent()), -1);
       } else {
         target.set(0, s.ceiling * 0.56, 0);
         const d = away(Math.max(s.ceiling * 0.6, this.extent() * 0.85));
@@ -709,7 +710,11 @@ export class Room {
       c.update();
       if (calm()) this.spread = view === 'parts' ? 1 : 0;
     } else {
-      this.flight = { t: 0, from: [this.camera.position.clone(), c.target.clone(), this.camera.fov], to: [eye, target, fov] };
+      const from = new THREE.Cylindrical().setFromVector3(this.camera.position.clone().sub(c.target));
+      const to = new THREE.Cylindrical().setFromVector3(eye.sub(target));
+      // The short way round.
+      to.theta += Math.round((from.theta - to.theta) / (2 * Math.PI)) * 2 * Math.PI;
+      this.flight = { t: 0, from: [from, c.target.clone(), this.camera.fov], to: [to, target, fov] };
     }
     this.touch();
   }
@@ -810,14 +815,17 @@ export class Room {
       const f = this.flight;
       f.t = Math.min(f.t + dt / 0.95, 1);
       const k = ease(f.t);
-      this.camera.position.lerpVectors(f.from[0], f.to[0], k);
+      const { lerp } = THREE.MathUtils;
+      const [a, b] = [f.from[0], f.to[0]];
       this.controls.target.lerpVectors(f.from[1], f.to[1], k);
-      this.camera.fov = THREE.MathUtils.lerp(f.from[2], f.to[2], k);
+      // Round the target, not straight through: under the ceiling the picture turns upright on the way.
+      this.camera.position.setFromCylindricalCoords(lerp(a.radius, b.radius, k), lerp(a.theta, b.theta, k), lerp(a.y, b.y, k)).add(this.controls.target);
+      this.camera.lookAt(this.controls.target);
+      this.camera.fov = lerp(f.from[2], f.to[2], k);
       this.camera.updateProjectionMatrix();
       if (f.t === 1) this.flight = undefined;
       this.dirty = true;
-    }
-    this.controls.update();
+    } else this.controls.update(); // its limits are those of the view the camera is flying to
     if (this.dirty && this.spec) this.draw();
   };
 
