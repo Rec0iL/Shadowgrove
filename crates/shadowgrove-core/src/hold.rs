@@ -379,7 +379,19 @@ impl Field {
             let level = self.levels(&held, &solid);
             let mut weak = self.weak(&level, &solid, thick, stress);
             weak.sort_by_key(|w| (std::cmp::Reverse(w.size), w.at));
-            let bar = weak.iter().find_map(|w| self.way(&level, &weak, w, side, width));
+            // Where no bar reaches past a weak place, none further along the same neck helps either.
+            let mut stuck: Vec<(Vec<bool>, usize)> = Vec::new();
+            let bar = weak.iter().find_map(|w| {
+                if stuck.iter().any(|(all, size)| all[w.at] && w.size * 5 > size * 3) {
+                    return None;
+                }
+                let all = self.piece(&level, w.level, w.at);
+                let bar = self.way(&level, &weak, w, &all, side, width);
+                if bar.is_none() {
+                    stuck.push((all, w.size));
+                }
+                bar
+            });
             let Some((a, b)) = bar.filter(|_| bars.len() < MOST) else {
                 // A piece shows up once per step along its neck: count it once.
                 let mut left: Vec<Vec<bool>> = Vec::new();
@@ -397,10 +409,9 @@ impl Field {
         }
     }
 
-    /// The best bar for a weak piece, from it to what is held without it: short, and away from
-    /// what holds it now.
-    fn way(&self, level: &[u32], weak: &[Weak], w: &Weak, side: usize, width: f64) -> Option<(usize, usize)> {
-        let all = self.piece(level, w.level, w.at);
+    /// The best bar for a weak piece, `all` its nodes, from it to what is held without it: short,
+    /// and away from what holds it now.
+    fn way(&self, level: &[u32], weak: &[Weak], w: &Weak, all: &[bool], side: usize, width: f64) -> Option<(usize, usize)> {
         // What hangs on a long neck is held by its body, not by its neck.
         let body = weak.iter().filter(|b| b.size * 5 > w.size * 3 && all[b.at]).max_by_key(|b| b.level)?;
         let heart = self.piece(level, body.level, body.at);
@@ -470,6 +481,17 @@ mod tests {
         let mut f = field(|x, y| y <= 5.0 || y < 20.0 && legs(x, y) || y >= 19.0 && y < 47.0 && (x - 30.0).abs() < 28.0);
         let (bars, weak) = brace(&mut f);
         assert!(bars >= 1 && weak == 0, "{bars} bars, {weak} weak");
+    }
+
+    #[test]
+    fn a_neck_too_long_for_any_bar_is_left_alone() {
+        // Bars from the plate to its own neck would not take any weight off the neck's foot.
+        let (w, h) = (241, 241);
+        let ink = |x: f64, y: f64| y <= 5.0 || (x - 60.0).abs() < 0.6 || y > 70.0 && (x - 60.0).abs() < 55.0;
+        let v = (0..w * h).map(|i| if ink((i % w) as f64 * 0.5, (i / w) as f64 * 0.5) { 1.0 } else { 0.0 }).collect();
+        let mut f = Field { w, h, dx: 0.5, dy: 0.5, v, wraps: false };
+        let (bars, weak) = f.brace(|i| i / w <= 8, w, 1.0, 2.0, false);
+        assert_eq!((bars.len(), weak), (0, 1));
     }
 
     #[test]
