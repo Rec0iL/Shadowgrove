@@ -128,7 +128,11 @@ pub fn needs(s: &Spec) -> Vec<Need> {
     let kit = base::kit(s);
     let mut all = Vec::new();
     let mut add = |id, count, name: String, text: String| all.push(Need { id, count, name, text });
-    add("led", 1, format!("Wide-angle LED, {:.0} mm", s.led_d), "\"Straw hat\" type, 120 degrees or more, warm white, clear and not frosted. A normal narrow LED does not light the shade. The smaller its yellow spot, the sharper the shadow.".into());
+    if s.star() {
+        add("led", 1, "Star LED, 1 W, 5 V, on a 20 mm board".into(), "A white LED under a clear dome on a star-shaped aluminium board, about 7 mm high, with its own small resistor marked 6R8. Warm white. Not the 3 W or 5 W kind: its glowing spot is larger, and the lamp could not get rid of its heat.".into());
+    } else {
+        add("led", 1, format!("Wide-angle LED, {:.0} mm", s.led_d), "\"Straw hat\" type, 120 degrees or more, warm white, clear and not frosted. A normal narrow LED does not light the shade. The smaller its yellow spot, the sharper the shadow.".into());
+    }
     add("switch", 1, format!("Push button for a {:.0} mm hole", s.switch_hole), format!("Latching: it stays on when pressed. Head up to {:.0} mm wide; with its wires it has {:.0} mm of room inside.", s.switch_head, kit.deep.floor()));
     if s.tubed() {
         add("tube", 1, format!("Clear tube, {} x {} mm, {} mm long", s.tube_outer, s.tube_inner, s.tube_length), "Outside and inside diameter. Acrylic, or any other clear, colourless tube, with both ends cut square. Scratches show in the shadow.".into());
@@ -136,11 +140,19 @@ pub fn needs(s: &Spec) -> Vec<Need> {
     match s.power {
         Power::Battery => {
             add("holder", 1, "Holder for 2x AA, with wires".into(), "Cells side by side, open on one side. At most 60 x 33 x 16 mm.".into());
-            add("cells", 2, "AA cell".into(), "1.5 V each, or rechargeable ones with a little less light.".into());
+            add("cells", 2, "AA cell".into(), if s.star() {
+                "Alkaline, 1.5 V each. Rechargeable ones have too little voltage for this LED.".into()
+            } else {
+                "1.5 V each, or rechargeable ones with a little less light.".into()
+            });
         }
         Power::UsbC => {
             add("usb", 1, "USB-C socket board".into(), "Up to 19 mm wide and 17 mm long, with the two 5.1 kOhm resistors already on it. Any 5 V charger will do.".into());
-            add("resistor", 1, "Resistor, 100 to 150 Ohm".into(), "A quarter watt is enough. Without it the LED burns out.".into());
+            if s.star() {
+                add("resistor", 1, "Resistor, 47 Ohm".into(), "A quarter watt is enough. It comes on top of the one on the star: without it the star gets hot enough to melt its holder.".into());
+            } else {
+                add("resistor", 1, "Resistor, 100 to 150 Ohm".into(), "A quarter watt is enough. Without it the LED burns out.".into());
+            }
         }
     }
     if s.magnets {
@@ -183,23 +195,35 @@ pub fn steps(s: &Spec, inlay: bool) -> Vec<Step> {
     } else {
         add("power", "Fit the USB-C board", "Glue it onto its bench, socket in the opening.");
     }
-    if ceiling {
+    let star = "Solder a long, thin wire to a + pad on the front of the star and one to the - pad opposite it. Keep the joints flat, leave the small resistor on the board as it is, and mark the wire from +. ";
+    if s.star() && ceiling {
+        add("seat", "Fit the star LED", &format!("{star}Lead each wire over the edge, through the notch just to the left of its pad, and down through the seat. Lay the star in, light upwards, those two notches over the grooves, with a drop of glue at its edge."));
+    } else if s.star() {
+        add("led", "Fit the star LED", &format!("{star}Lead both wires through the {}, then lay the star on its ledge, light towards the wall, each wire in its groove.", if s.tubed() { "plug from above" } else { "plate from above" }));
+        if s.tubed() {
+            add("tube", "Fit the clear tube", "Lead the wires down through the tube and its foot. Put a little glue on the tube's upper edge and set the plug on it: it sits loosely in the tube, its rim rests on the edge. Then push the tube into the foot, with glue if it is loose. Take clear glue: superglue clouds acrylic.");
+        } else {
+            add("cage", "Put the plate on the cage", "It sits on the shoulders of the two posts. Lead each wire down along the inside of its post, right in front of it: there it throws no shadow of its own.");
+        }
+    } else if ceiling {
         add("seat", "Fit the LED", "Push it into its seat, light upwards, legs down through the hole. Solder a long wire to each leg, insulate both joints, and mark the wire of the long leg.");
     } else if s.tubed() {
-        add("led", "Fit the LED", "Push it into its plug from above, light towards the wall. Bend each leg outwards over the disc and down through its notch. Solder a long, thin wire to each leg, insulate both joints, and mark the wire of the long leg.");
-        add("tube", "Fit the clear tube", "Lead the wires down through the tube and its foot. Push the plug into the tube until both edges are level, then the tube into the foot. If it sits loose, use clear glue: superglue clouds acrylic.");
+        add("led", "Fit the LED", "Push it into its plug from above, light towards the wall. Bend each leg outwards along its slot and down through the notch at its end. Solder a long, thin wire to each leg, insulate both joints, and mark the wire of the long leg.");
+        add("tube", "Fit the clear tube", "Lead the wires down through the tube and its foot. Put a little glue on the tube's upper edge and set the plug on it: it sits loosely in the tube, its rim rests on the edge. Then push the tube into the foot, with glue if it is loose. Take clear glue: superglue clouds acrylic.");
     } else {
         add("led", "Fit the LED", "Push it into its plate from above, light towards the wall. Bend each leg outwards over one arm of the plate and down past its end.");
         add("cage", "Put the plate on the cage", "It sits on the two posts, the legs run down along them. Solder a long wire to each leg, insulate both joints, and mark the wire of the long leg.");
     }
     add("thread", if s.cornered() { "Wires and light onto the stem" } else { "Cover first, then the light" }, if s.cornered() { "Lead the wires down the stem and out through the window at its foot, then push the light onto the stem." } else { "Slide the cover onto the stem from above, its rim downwards: later it no longer fits over the light. Lead the wires down the stem and out through the window at its foot, then push the light onto the stem." });
     if !ceiling {
-        add("cap", "Close the light", if s.tubed() { "Push the cap over the end of the tube." } else { "Push the cap over the plate." });
+        add("cap", "Close the light", if s.tubed() { "Push the cap over the rim and the end of the tube." } else if s.star() { "Push the cap into the plate: its ring holds the star down." } else { "Push the cap over the plate." });
     }
-    add("wire", "Solder and test", if battery {
-        "With the stem still beside the base: battery plus to the button, button to the long leg, short leg to battery minus. Insulate every joint. Then press the button: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again."
+    let place = if s.cornered() { "in front of" } else { "beside" };
+    let (plus, minus) = if s.star() { ("the wire from +", "wire from -") } else { ("the long leg", "short leg") };
+    add("wire", "Solder and test", &if battery {
+        format!("With the stem still {place} the base: battery plus to the button, button to {plus}, {minus} to battery minus. Insulate every joint. Then press the button: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again.")
     } else {
-        "With the stem still beside the base: socket plus to the resistor, resistor to the button, button to the long leg, short leg to socket minus. Insulate every joint, then plug it in and press the button: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again and unplug it."
+        format!("With the stem still {place} the base: socket plus to the resistor, resistor to the button, button to {plus}, {minus} to socket minus. Insulate every joint, then plug it in and press the button: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again and unplug it.")
     });
     add("close", "Close the base", if s.cornered() {
         "Put the stem into its seat in the fold, its window down, tuck the wires in. The light does not fit through the cover: slide a half in from each side, along its wall up to the stem, and press it down."
@@ -273,6 +297,8 @@ pub fn assembly(s: &Spec, parts: &[&Part]) -> String {
     }
     t.push_str("\n## Wiring\n\n");
     t.push_str(match s.power {
+        Power::Battery if s.star() => "Battery plus -> switch -> + of the star. - of the star -> battery minus.\n\nThe star's own resistor (6R8) stays in. From two AA cells it lets through some 40 mA, enough for this lamp, and the star stays cool. Do not bridge it: with fresh cells the star would then get too hot for its printed holder.\n",
+        Power::UsbC if s.star() => "Socket plus (5 V) -> 47 Ohm resistor -> switch -> + of the star. - of the star -> socket minus.\n\nThe star could run on 5 V by itself, but at full power it needs a heat sink, and here it sits in plastic. The 47 Ohm keep it at some 40 mA: enough for this lamp, and it stays cool. Insulate every joint before you plug it in.\n",
         Power::Battery => "Battery plus -> switch -> long leg of the LED. Short leg -> battery minus.\n\nTwo AA cells give 3 V, about what a white LED needs, so no resistor is used. Check your LED's data: if it is rated below 3 V, add a small resistor (10 to 47 Ohm).\n",
         Power::UsbC => "Socket plus (5 V) -> resistor -> switch -> long leg of the LED. Short leg -> socket minus.\n\nThe resistor is not optional: straight on 5 V the LED burns out. Insulate every joint before you plug it in.\n",
     });

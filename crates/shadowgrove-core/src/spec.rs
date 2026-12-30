@@ -85,6 +85,16 @@ impl Default for Placement {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LedKind {
+    /// "Straw hat" with two legs, `led_d` wide.
+    #[default]
+    Hat,
+    /// 1 W on a star-shaped aluminium board, `STAR` wide, with its own 6.8 Ohm resistor.
+    Star,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Spec {
@@ -135,6 +145,7 @@ pub struct Spec {
     pub tab_thickness: f64,
     /// Extra on every hole something goes into.
     pub clearance: f64,
+    pub led_kind: LedKind,
     pub led_d: f64,
     /// Width of the spot in the LED that glows. Only the preview's shadow depends on it.
     pub led_spot: f64,
@@ -183,6 +194,7 @@ impl Default for Spec {
             tab_width: 24.0,
             tab_thickness: 1.6,
             clearance: 0.2,
+            led_kind: LedKind::Hat,
             led_d: 5.0,
             led_spot: 1.6,
             clear_tube: false,
@@ -200,8 +212,11 @@ pub const FLOOR: f64 = 2.4;
 pub const COVER: f64 = 3.2;
 /// Gap between the base and a shade that lifts off.
 pub const SLIDE: f64 = 0.3;
-/// From the light to the upper edge of a blacked-out shade; the lamp's cap ends below it.
+/// From the light to the upper edge of a blacked-out shade; the lamp's cap ends below it, unless a clear
+/// tube has a wall over 3 mm.
 pub const OVER: f64 = 14.0;
+/// Width of a star LED's board.
+pub const STAR: f64 = 20.0;
 
 impl Spec {
     /// Brings every value into the range the geometry can deal with. Returns what was moved.
@@ -247,11 +262,15 @@ impl Spec {
         fix(&mut self.led_height, hb + above, 260.0, 100.0);
         if self.mode == Mode::Ceiling {
             fix(&mut self.disc_height, hb + 45.0, 260.0, 110.0);
-            self.led_height = self.led_height.clamp(hb + 12.0, self.disc_height - 25.0);
+            // A star's seat reaches further down the stem.
+            let above = if self.star() { 19.0 } else { 12.0 };
+            self.led_height = self.led_height.clamp(hb + above, self.disc_height - 25.0);
             fix(&mut self.ceiling, self.disc_height + 300.0, 6000.0, 1700.0);
         }
-        // Inside there is room for the LED and for its legs beside it.
-        let bore = (self.led_d + 5.0).max(10.0);
+        let bore = self.bore();
+        if self.star() && self.tube_inner < bore {
+            (self.tube_outer, self.tube_inner) = (30.0, 26.0);
+        }
         fix(&mut self.tube_outer, bore + 1.0, 30.0, 20.0);
         fix(&mut self.tube_inner, bore, self.tube_outer - 1.0, 16.0);
         fix(&mut self.tube_length, 10.0, 300.0, 40.0);
@@ -277,6 +296,16 @@ impl Spec {
         fix(&mut p.threshold, 0.02, 0.98, 0.5);
         fix(&mut p.smooth, 0.0, 30.0, 0.0);
         (self, notes)
+    }
+
+    pub fn star(&self) -> bool {
+        self.led_kind == LedKind::Star
+    }
+
+    /// The narrowest a clear tube may be inside: room for the LED and for its legs beside it, or
+    /// for a star in its plug.
+    pub fn bore(&self) -> f64 {
+        if self.star() { STAR + 3.0 } else { (self.led_d + 5.0).max(10.0) }
     }
 
     pub fn cornered(&self) -> bool {

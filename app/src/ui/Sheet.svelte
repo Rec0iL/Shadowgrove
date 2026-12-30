@@ -10,6 +10,12 @@
   const mm = (v: number) => `${+v.toFixed(1)}`;
   const hexagon = (x: number, y: number, r: number) =>
     Array.from({ length: 6 }, (_, i) => `${x + r * Math.cos((i * Math.PI) / 3)},${y + r * Math.sin((i * Math.PI) / 3)}`).join(' ');
+  /** A star LED's board: round, with a notch between each two of its six points. */
+  const star = (x: number, y: number, r: number) =>
+    Array.from({ length: 6 }, (_, i) => {
+      const at = (deg: number) => { const a = ((i * 60 + deg) * Math.PI) / 180; return `${x + r * Math.cos(a)} ${y - r * Math.sin(a)}`; };
+      return `${i ? 'L' : 'M'}${at(-21)}A${r} ${r} 0 0 0 ${at(21)}A${r * 0.16} ${r * 0.16} 0 0 1 ${at(39)}`;
+    }).join('') + 'z';
 </script>
 
 <!-- A measure from (x, y), `long` to the right or down, its number beside it. -->
@@ -23,7 +29,17 @@
 {/snippet}
 
 {#snippet sketch(id: string)}
-  {#if id === 'led'}
+  {#if id === 'led' && s.led_kind === 'star'}
+    <path class="axis" d="M8 54H112M60 6v96" />
+    <path d={star(60, 54, 40)} />
+    <circle cx="60" cy="54" r="15" /><circle cx="60" cy="54" r="9" /><circle class="light" cx="60" cy="54" r="2" />
+    <circle cx="74" cy="29.8" r="4" /><circle cx="46" cy="78.2" r="4" />
+    <text x="80" y="43">−</text><text x="33" y="73">+</text>
+    <rect x="58" y="74" width="22" height="10" /><text x="88" y="98">6R8</text>
+    <path d="M150 14h6v80h-6zM156 39h9v30h-9zM165 45a10 9 0 0 1 0 18" />
+    {@render across(20, 104, 80, '20')}
+    {@render across(150, 104, 28, '7')}
+  {:else if id === 'led'}
     {const r = 20}
     <path class="light" d="M75.5 43.3 56.5 10.4M75.5 72.7 56.5 105.6M65.0 25.1A38 38 0 0 0 65.0 90.9" />
     <path class="light hidden" d="M79.8 34.4 74.4 3.8M79.8 81.6 74.4 112.2" />
@@ -88,7 +104,7 @@
   {:else if id === 'resistor'}
     <path d="M14 56h54M152 56h54" /><path d="M68 56c0-20 14-18 22-14h40c8-4 22-6 22 14s-14 18-22 14H90c-8 4-22 6-22-14z" />
     <path class="thin" d="M84 42v28M98 42v28M112 42v28M136 41v30" />
-    <text x="110" y="98" text-anchor="middle">100 to 150 Ω</text>
+    <text x="110" y="98" text-anchor="middle">{s.led_kind === 'star' ? 47 : '100 to 150'} Ω</text>
   {:else if id === 'magnets'}
     {const k = $derived(48 / s.magnet_d)}
     <path class="axis" d="M66 20v72M30 56h72" />

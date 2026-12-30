@@ -112,11 +112,14 @@ fn a_corner_frame_takes_every_tab() {
 
 #[test]
 fn a_clear_tube_holds_the_light() {
-    for (outer, inner, length, led_height, sides) in
-        [(20.0, 16.0, 40.0, 100.0, 4), (12.0, 10.0, 5.0, 60.0, 0), (30.0, 26.0, 500.0, 140.0, 6), (30.0, 40.0, 60.0, 60.0, 3), (8.0, 2.0, 40.0, 220.0, 0)]
+    for (outer, inner, length, led_height, sides, led_kind) in [
+        (20.0, 16.0, 40.0, 100.0, 4, LedKind::Hat), (12.0, 10.0, 5.0, 60.0, 0, LedKind::Hat), (30.0, 26.0, 500.0, 140.0, 6, LedKind::Hat),
+        (30.0, 40.0, 60.0, 60.0, 3, LedKind::Hat), (30.0, 16.0, 40.0, 100.0, 4, LedKind::Hat), (8.0, 2.0, 40.0, 220.0, 0, LedKind::Hat),
+        (30.0, 26.0, 40.0, 100.0, 4, LedKind::Star), (24.0, 23.0, 40.0, 100.0, 0, LedKind::Star),
+    ]
     {
-        let what = format!("{outer} {inner} {length} {led_height} {sides}");
-        let asked = Spec { clear_tube: true, tube_outer: outer, tube_inner: inner, tube_length: length, led_height, sides, magnets: sides != 3, cell: 0.4, ..Default::default() };
+        let what = format!("{outer} {inner} {length} {led_height} {sides} {led_kind:?}");
+        let asked = Spec { led_kind, clear_tube: true, tube_outer: outer, tube_inner: inner, tube_length: length, led_height, sides, magnets: sides != 3, cell: 0.4, ..Default::default() };
         let (s, notes) = asked.sanitized();
         assert_eq!(s.tube_length != length, notes.iter().any(|n| n.contains("clear tube")), "{what}: {notes:?}");
         let mut parts = base::build(&s, &half_dark());
@@ -133,6 +136,12 @@ fn a_clear_tube_holds_the_light() {
         for p in &parts {
             assert!(solid(p).intersection(&glass).volume() < 0.5, "{what}: the tube runs into {}", p.name);
         }
+        // The plug's rim rests on the tube's edge, and the cap goes over both.
+        let plug = parts.iter().find(|p| p.file == "led-plug").unwrap();
+        let resting = solid(plug).intersection(&glass.translate(Vec3::new(0.0, 0.0, 0.5))).volume() / 0.5;
+        let edge = std::f64::consts::PI * (ro * ro - ri * ri);
+        assert!(resting > edge * 0.7, "{what}: only {resting:.0} of {edge:.0} mm2 rest on the tube");
+        assert!((plug.mesh.bbox().1[2] - z1 - (ro - ri).max(1.0)).abs() < 1e-6);
         // Nothing printed stands between the light and the picture's part of the shade.
         for p in parts.iter().filter(|p| ["stem", "tube-foot", "led-plug", "cap"].contains(&p.file.as_str())) {
             for q in &p.mesh.positions {
@@ -145,6 +154,50 @@ fn a_clear_tube_holds_the_light() {
     }
     let up = Spec { clear_tube: true, mode: Mode::Ceiling, ..Default::default() }.sanitized().0;
     assert!(base::kit(&up).tube.is_none() && export::needs(&up).iter().all(|n| n.id != "tube"));
+}
+
+#[test]
+fn a_star_led_fits_every_lamp() {
+    let star = |bottom: f64, r: f64, high: f64| Solid::cylinder(high, r, r, 96).translate(Vec3::new(0.0, 0.0, bottom));
+    for (mode, sides, power, clear_tube, led_height) in [
+        (Mode::Wall, 4, Power::Battery, false, 60.0),
+        (Mode::Wall, 0, Power::UsbC, false, 100.0),
+        (Mode::Wall, 3, Power::UsbC, true, 100.0),
+        (Mode::Wall, 6, Power::Battery, true, 60.0),
+        (Mode::Corner, 4, Power::Battery, false, 180.0),
+        (Mode::Corner, 4, Power::UsbC, true, 180.0),
+        (Mode::Ceiling, 0, Power::Battery, false, 1.0),
+        (Mode::Ceiling, 4, Power::UsbC, false, 50.0),
+    ] {
+        let what = format!("{mode:?} {sides} {power:?} tube {clear_tube}");
+        let s = Spec { led_kind: LedKind::Star, mode, sides, power, clear_tube, led_height, blackout: true, cell: 0.4, ..Default::default() }.sanitized().0;
+        let mut parts = base::build(&s, &half_dark());
+        parts.extend(build_shade(&s, &half_dark()).0);
+        for p in &parts {
+            assert!(p.mesh.is_closed() && solid(p).decompose().len() == 1 && Part::fits(p.size(), s.bed), "{what}: {}", p.name);
+        }
+        apart(&parts, &what);
+        // The board, 1.6 mm thick, and in front of it the dome with room for the solder joints.
+        let up = mode == Mode::Ceiling;
+        let h = s.led_height;
+        let (board, front) = if up { (star(h - 4.6, 10.0, 1.6), star(h - 3.0, 8.5, 5.4)) } else { (star(h + 3.0, 10.0, 1.6), star(h - 2.4, 8.5, 5.4)) };
+        for p in &parts {
+            assert!(solid(p).intersection(&board).volume() < 0.01 && solid(p).intersection(&front).volume() < 0.01, "{what}: the star runs into {}", p.name);
+        }
+        // It cannot fall through, and nothing printed stands in the picture's light.
+        let (holder, way) = if up { ("led-seat", -1.0) } else { (if clear_tube { "led-plug" } else { "led-plate" }, -1.0) };
+        let holder = solid(parts.iter().find(|p| p.file == holder).unwrap());
+        assert!(holder.intersection(&board.translate(Vec3::new(0.0, 0.0, way * 0.5))).volume() > 15.0, "{what}: nothing under the star");
+        for p in parts.iter().filter(|p| ["stem", "tube-foot", "led-plug", "led-plate", "led-seat", "cap"].contains(&p.file.as_str())) {
+            for q in &p.mesh.positions {
+                let (r, down) = (q[0].hypot(q[1]), h - q[2]);
+                assert!(if up { down > 1.0 } else { down <= 0.0 || r * (h - s.strip()) <= s.half * down + 1e-6 }, "{what}: {} at {q:?}", p.name);
+            }
+        }
+        let has = |t: &str| export::assembly(&s, &[]).contains(t);
+        assert!(has("Star LED") && has("resistor (6R8) stays in") == (power == Power::Battery) && has("47 Ohm") == (power == Power::UsbC), "{what}");
+        assert!(!has("long leg") && !has("100 to 150"), "{what}");
+    }
 }
 
 #[test]
@@ -209,8 +262,11 @@ fn both_colours_of_a_cover_are_one_object() {
 /// along its wall, a little above the base, and then goes down. The guide shows the same way.
 #[test]
 fn the_halves_of_a_corner_cover_go_round_the_stem() {
-    for (power, clear_tube, led_height) in [(Power::Battery, false, 60.0), (Power::UsbC, false, 180.0), (Power::Battery, true, 60.0), (Power::UsbC, true, 180.0)] {
-        let s = Spec { mode: Mode::Corner, power, clear_tube, led_height, tube_length: 300.0, cell: 0.4, ..Default::default() }.sanitized().0;
+    for (power, clear_tube, led_height, led_kind) in [
+        (Power::Battery, false, 60.0, LedKind::Hat), (Power::UsbC, false, 180.0, LedKind::Hat), (Power::Battery, true, 60.0, LedKind::Hat), (Power::UsbC, true, 180.0, LedKind::Hat),
+        (Power::Battery, false, 60.0, LedKind::Star), (Power::UsbC, true, 60.0, LedKind::Star),
+    ] {
+        let s = Spec { led_kind, mode: Mode::Corner, power, clear_tube, led_height, tube_length: 300.0, cell: 0.4, ..Default::default() }.sanitized().0;
         let parts = base::build(&s, &Picture::default());
         let (halves, rest): (Vec<_>, Vec<_>) = parts.iter().partition(|p| p.name.starts_with("Cover"));
         assert_eq!(halves.len(), 2);
@@ -237,8 +293,8 @@ shapes!(wall_round Wall 0, wall_3 Wall 3, wall_4 Wall 4, wall_5 Wall 5, wall_6 W
 
 #[test]
 fn test_print_is_one_solid() {
-    for hole in [12.0, 16.0, 19.0, 22.0] {
-        let p = base::test_print(&Spec { switch_hole: hole, ..Default::default() });
+    for (hole, led_kind) in [(12.0, LedKind::Hat), (16.0, LedKind::Hat), (19.0, LedKind::Hat), (22.0, LedKind::Hat), (12.0, LedKind::Star)] {
+        let p = base::test_print(&Spec { switch_hole: hole, led_kind, ..Default::default() });
         assert!(p.mesh.is_closed());
         assert_eq!(solid(&p).decompose().len(), 1);
     }

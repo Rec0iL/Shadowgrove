@@ -29,8 +29,8 @@ Nothing to install, no account. Your pictures stay on your computer.
 - **How to build:** an animated guide puts your own lamp together step by step, wiring included, with a parts list and a sketch of everything to buy.
 - **Files:** STL and 3MF, ready to print, with the same list and steps as text.
 
-The base takes one LED, a push button that stays in (12, 16, 19 or 22 mm) and either two AA
-batteries or USB-C.
+The base takes one LED (5 mm, or a 1 W one on a 20 mm star board), a push button that stays in
+(12, 16, 19 or 22 mm) and either two AA batteries or USB-C.
 
 > [!NOTE]
 > Shadowgrove is new, and nobody has printed a whole lamp with it yet. Start with the test print

@@ -1,6 +1,7 @@
 /** The engine's spec and answers, as JSON (crates/shadowgrove-core/src/spec.rs, shade.rs). */
 export type Mode = 'wall' | 'corner' | 'ceiling';
 export type Power = 'battery' | 'usb_c';
+export type LedKind = 'hat' | 'star';
 export type CoverPicture = 'none' | 'inlay' | 'glued';
 export type Vec3 = [number, number, number];
 
@@ -49,6 +50,7 @@ export interface Spec {
   tab_width: number;
   tab_thickness: number;
   clearance: number;
+  led_kind: LedKind;
   led_d: number;
   led_spot: number;
   clear_tube: boolean;
@@ -203,6 +205,7 @@ export const DEFAULTS: Spec = {
   tab_width: 24,
   tab_thickness: 1.6,
   clearance: 0.2,
+  led_kind: 'hat',
   led_d: 5,
   led_spot: 1.6,
   clear_tube: false,

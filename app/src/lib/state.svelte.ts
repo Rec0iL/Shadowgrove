@@ -220,7 +220,7 @@ class Studio {
         const spec = plain(this.spec);
         const key = JSON.stringify([
           spec.mode, spec.sides, spec.half, spec.led_height, spec.disc_height, spec.power, spec.switch_hole, spec.switch_head,
-          spec.magnets, spec.magnet_d, spec.magnet_h, spec.clearance, spec.led_d, spec.bed, spec.frame_tabs && [spec.tab_height, spec.tab_width, spec.tab_thickness],
+          spec.magnets, spec.magnet_d, spec.magnet_h, spec.clearance, spec.led_kind, spec.led_d, spec.bed, spec.frame_tabs && [spec.tab_height, spec.tab_width, spec.tab_thickness],
           spec.clear_tube && [spec.tube_outer, spec.tube_inner, spec.tube_length],
           // Only a cover with a picture on it has to follow the picture.
           spec.cover_picture !== 'none' && [spec.cover_picture, this.pictureNo, spec.placement, spec.min_width, spec.cell],

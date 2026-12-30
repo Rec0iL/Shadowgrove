@@ -12,7 +12,7 @@ use crate::mesh::TriMesh;
 use crate::picture::Picture;
 use crate::raster::Field;
 use crate::shade::IDENTITY;
-use crate::spec::{COVER, CoverPicture, FLOOR, Mode, Power, Spec};
+use crate::spec::{COVER, CoverPicture, FLOOR, Mode, Power, STAR, Spec};
 use crate::trace::outlines;
 use crate::{Group, Part, corner};
 
@@ -487,10 +487,10 @@ fn housing(s: &Spec) -> Solid {
     body - all(cut)
 }
 
-/// Stem and holder: the LED's chip ends up on the axis at the light's height.
 /// Height of the stem's upper end.
 fn stem_end(s: &Spec) -> f64 {
     match s.mode {
+        Mode::Ceiling if s.star() => s.led_height - STAR_BACK - 6.9,
         Mode::Ceiling => s.led_height - 4.5,
         _ if s.tubed() => tube_foot(s) - 2.4,
         _ => s.led_height + 1.0 - WINDOW - 2.4,
@@ -500,6 +500,12 @@ fn stem_end(s: &Spec) -> f64 {
 /// Lower end of the clear tube; its upper one is held from just above the light.
 fn tube_foot(s: &Spec) -> f64 {
     s.led_height + 1.0 + GRIP - s.tube_length
+}
+
+/// Height of the plug's rim, which lies on the tube's edge: as thick as the tube's wall, but
+/// printable.
+fn tube_rim(s: &Spec) -> f64 {
+    ((s.tube_outer - s.tube_inner) / 2.0).max(1.0)
 }
 
 /// Outside of what the tube's ends sit in.
@@ -527,6 +533,11 @@ fn arms(s: &Spec) -> f64 {
     if s.round() { PI / 4.0 } else { FRAC_PI_2 - s.half_angle() + s.turned() }
 }
 
+/// From a star LED's chip back to the front of its board, and to the board's back.
+const STAR_FRONT: f64 = 3.0;
+const STAR_BACK: f64 = 4.6;
+
+/// Stem and holder: the LED's chip ends up on the axis at the light's height.
 fn light(s: &Spec) -> Vec<Part> {
     let h = s.led_height;
     let up = s.mode == Mode::Ceiling;
@@ -540,6 +551,26 @@ fn light(s: &Spec) -> Vec<Part> {
     let sleeve = |top: f64| {
         rod([0.0; 2], end - 6.0, top, 6.7, 6.7) - all(vec![rod([0.0; 2], end - 7.0, end, fit, fit), rod([0.0; 2], end - 1.0, top + 1.0, STEM_BORE, STEM_BORE)])
     };
+    // A star lies in a pocket on a narrow ledge, which leaves room for its solder joints.
+    let pocket = (STAR + s.clearance) / 2.0;
+    let round_star = |from: f64, top: f64| rod([0.0; 2], from - 3.0, top + 1.0, 9.0, 9.0) + rod([0.0; 2], from, top + 1.0, pocket, pocket);
+    if up && s.star() {
+        // Its wires go round the board's edge through two of its notches, then down into the stem.
+        let back = h - STAR_BACK;
+        let groove = |a: f64| towards(cuboid([5.0, -1.6, back - 2.5], [pocket, 1.6, back + 1.0]), a);
+        let seat = all(vec![rod([0.0; 2], end - 6.0, back - 7.5, 6.7, 6.7), rod([0.0; 2], back - 7.5, back - 2.5, 6.7, 11.7), rod([0.0; 2], back - 2.5, back + 3.0, 11.7, 11.7)])
+            - all(vec![
+                rod([0.0; 2], end - 7.0, end, fit, fit),
+                rod([0.0; 2], end, end + 1.9, fit, STEM_BORE),
+                rod([0.0; 2], end + 1.0, back - 4.9, STEM_BORE, STEM_BORE),
+                rod([0.0; 2], back - 5.0, back, STEM_BORE, 8.2),
+                rod([0.0; 2], back, back + 4.0, pocket, pocket),
+                groove(0.0),
+                groove(PI),
+            ]);
+        parts.push(part("LED seat", "led-seat", Group::Base, seat, IDENTITY));
+        return parts;
+    }
     if up {
         let flange = s.led_d / 2.0 + 0.45 + s.clearance / 2.0;
         let seat = rod([0.0; 2], end - 6.0, end + 3.0, 6.7, 6.7)
@@ -561,15 +592,26 @@ fn light(s: &Spec) -> Vec<Part> {
                 rod([0.0; 2], end + 1.0, foot + 1.0, STEM_BORE, STEM_BORE),
                 rod([0.0; 2], foot, foot + GRIP + 1.0, hold, hold),
             ]);
-        // Flush with the tube's edge. The legs go over the disc and down through the notches.
-        let r = (s.tube_inner - s.clearance) / 2.0;
-        let notch = |a: f64| towards(cuboid([r - 1.9, -0.9, h], [r + 1.0, 0.9, h + GRIP + 2.0]), a);
-        let plug = tube(h + 1.0, h + 1.0 + GRIP, r, r - 1.2) + rod([0.0; 2], h + 1.0, h + 3.0, r, r)
-            - all(vec![rod([0.0; 2], h, h + 4.0, led, led), notch(0.0), notch(PI)]);
-        let cap = rod([0.0; 2], h + 1.0, h + GRIP + 5.2, socket, socket)
-            - all(vec![rod([0.0; 2], h, h + 1.0 + GRIP, hold, hold), rod([0.0; 2], h, h + GRIP + 3.6, s.tube_inner / 2.0, s.tube_inner / 2.0)]);
+        // The plug hangs loosely in the tube: its rim lies on the tube's edge and is glued there.
+        let r = (s.tube_inner - s.clearance) / 2.0 - 0.25;
+        let edge = h + 1.0 + GRIP;
+        let top = edge + tube_rim(s);
+        let turn = arms(s);
+        let body = rod([0.0; 2], h + 1.0, edge, r, r) + rod([0.0; 2], edge, top, s.tube_outer / 2.0, s.tube_outer / 2.0);
+        let lid = |high: f64| rod([0.0; 2], h + 1.0, high, socket, socket) - rod([0.0; 2], h, top, hold, hold);
+        let (plug, cap) = if s.star() {
+            (body - all(vec![round_star(h + STAR_FRONT, top), star_groove(h, r + 1.0, turn), star_groove(h, r + 1.0, turn + PI)]),
+             lid(top + 1.6) + star_press(s, top))
+        } else {
+            // It prints rim down: the well over the LED narrows by 45 degrees at most. The legs go
+            // out through its slots and down through the notches at their ends.
+            let flange = s.led_d / 2.0 + 0.65;
+            let slot = |a: f64| towards(cuboid([0.0, -0.9, h + 3.0], [r + 0.3, 0.9, top + 1.0]) + cuboid([r - 1.65, -0.9, h], [r + 0.3, 0.9, top + 1.0]), a);
+            let well = rod([0.0; 2], h + 3.0, top, flange, (flange + top - h - 3.0).min(r - 1.2)) + rod([0.0; 2], h, h + 4.0, led, led);
+            (body - all(vec![well, slot(turn), slot(turn + PI)]), lid(top + 4.2) - rod([0.0; 2], h, top + 2.6, s.tube_inner / 2.0, s.tube_inner / 2.0))
+        };
         parts.push(part("Tube foot", "tube-foot", Group::Base, seat, IDENTITY));
-        parts.push(part("LED plug", "led-plug", Group::Base, plug, IDENTITY));
+        parts.push(part("LED plug", "led-plug", Group::Base, plug, FLIP));
         parts.push(part("Cap", "cap", Group::Base, cap, FLIP));
         return parts;
     }
@@ -578,13 +620,25 @@ fn light(s: &Spec) -> Vec<Part> {
     let turn = arms(s);
     let across = |lo: [f64; 3], hi: [f64; 3]| towards(cuboid(lo, hi), turn) + towards(cuboid(lo, hi), turn + PI);
     let blade = |a: f64| {
-        let side = [[5.6, -17.0], [6.6, -17.0], [15.0, -8.6], [15.0, 4.2], [12.0, 4.2], [12.0, -8.2], [5.6, -14.6]];
-        let flat = side.iter().map(|p| Vec2::new(p[0], p[1])).collect();
+        let hat = vec![[5.6, -17.0], [6.6, -17.0], [15.0, -8.6], [15.0, 4.2], [12.0, 4.2], [12.0, -8.2], [5.6, -14.6]];
+        // A star is wider, and heavier: its plate rests on a shoulder.
+        let star = vec![[5.6, -17.0], [6.6, -17.0], [16.0, -7.6], [16.0, 4.2], [14.0, 4.2], [14.0, 1.0], [13.0, 1.0], [13.0, -7.2], [5.6, -14.6]];
+        let flat = if s.star() { star } else { hat }.iter().map(|p| Vec2::new(p[0], p[1])).collect();
         let solid = Solid::extrude(&vec![flat], 1.2, 0, 0.0, Vec2::new(1.0, 1.0));
         towards(solid.rotate(90.0, 0.0, 0.0).translate(Vec3::new(0.0, 0.6, h)), a)
     };
     let cone = rod([0.0; 2], end, end + 1.9, fit, STEM_BORE);
     let cage = all(vec![sleeve(end + 2.4) - cone, blade(turn), blade(turn + PI)]);
+    parts.push(part("Light cage", "light-cage", Group::Base, cage, IDENTITY));
+    if s.star() {
+        let edge = h + 8.0;
+        let plate = rod([0.0; 2], h + 1.0, edge, 11.7, 11.7) + across([0.0, -2.6, h + 1.0], [18.0, 2.6, h + 4.6])
+            - all(vec![round_star(h + STAR_FRONT, edge), star_groove(h, 13.0, turn), star_groove(h, 13.0, turn + PI), across([13.9, -0.7, h], [16.1, 0.7, h + 5.0])]);
+        parts.push(part("LED plate", "led-plate", Group::Base, plate, IDENTITY));
+        let cap = rod([0.0; 2], edge, edge + 1.6, 11.7, 11.7) + star_press(s, edge);
+        parts.push(part("Cap", "cap", Group::Base, cap, FLIP));
+        return parts;
+    }
     let plate = rod([0.0; 2], h + 1.0, h + 3.0, 7.2, 7.2) + across([0.0, -2.6, h + 1.0], [17.0, 2.6, h + 3.0])
         - rod([0.0; 2], h, h + 4.0, led, led)
         - across([11.9, -0.7, h], [15.1, 0.7, h + 4.0]);
@@ -592,10 +646,20 @@ fn light(s: &Spec) -> Vec<Part> {
     let cap = rod([0.0; 2], h + 1.0, h + 11.0, 8.8, 8.8)
         - rod([0.0; 2], h, h + 9.4, 7.2 + s.clearance, 7.2 + s.clearance)
         - across([0.0, -2.6 - s.clearance, h], [10.0, 2.6 + s.clearance, h + 4.4]);
-    parts.push(part("Light cage", "light-cage", Group::Base, cage, IDENTITY));
     parts.push(part("LED plate", "led-plate", Group::Base, plate, IDENTITY));
     parts.push(part("Cap", "cap", Group::Base, cap, FLIP));
     parts
+}
+
+/// A wire's way out from the front of a star in its pocket, `h` being the chip's height.
+fn star_groove(h: f64, to: f64, a: f64) -> Solid {
+    towards(cuboid([7.0, -1.3, h], [to, 1.3, h + STAR_FRONT]), a)
+}
+
+/// The cap's ring that keeps a star in its pocket, down from the pocket's edge.
+fn star_press(s: &Spec, edge: f64) -> Solid {
+    let r = (STAR - s.clearance) / 2.0;
+    tube(s.led_height + STAR_BACK + 0.2, edge + 0.1, r, r - 1.6)
 }
 
 /// Play each group of holes in the test print is made with; one dot more per step.
@@ -641,7 +705,8 @@ fn bulb_sign() -> Vec<Solid> {
 
 /// A small plate to find out which play and which bridge width this printer needs.
 pub fn test_print(s: &Spec) -> Part {
-    let pitch = (s.switch_hole + 5.0).max(16.0);
+    let led = if s.star() { STAR } else { s.led_d };
+    let pitch = (s.switch_hole.max(led) + 5.0).max(16.0);
     let w = (SIGN + pitch * 4.0 + 2.0).max(78.0);
     // A row each for switch, magnet and LED, as high as its holes or its sign.
     let mut y = 2.0;
@@ -650,7 +715,7 @@ pub fn test_print(s: &Spec) -> Part {
         y += high;
         y - high / 2.0
     };
-    let rows = [(s.switch_hole, row(s.switch_hole)), (s.magnet_d, row(s.magnet_d)), (s.led_d, row(s.led_d))];
+    let rows = [(s.switch_hole, row(s.switch_hole)), (s.magnet_d, row(s.magnet_d)), (led, row(led))];
     let (dots, row3) = (y + 1.5, y + 4.0);
     let deep = row3 + 18.0;
     let carved = |sign: Vec<Solid>, y: f64| all(sign).translate(Vec3::new(1.5 + SIGN / 2.0, y, COVER));

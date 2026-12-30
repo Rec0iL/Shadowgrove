@@ -33,15 +33,18 @@ const BASE = ['base', 'button', 'nut', 'battery', 'usb'];
 const LAMP = [...BASE, ...STEM, 'magnets', 'picture'];
 const LID = ['shade', 'disc', 'frame', 'frame-magnets'];
 
+/** The cover waits as high up the stem as the light above leaves room for. */
+const coverUp = (k: Kit) => Math.max(Math.min(24, k.stem - k.base_height - 8), 0);
+
 /** What happens in each step of the engine's list. */
 function script(id: string, k: Kit, s: Spec, angle: number): Scene {
   const [c, n] = [Math.cos(angle), Math.sin(angle)];
   const out = (t: number, d: number, z = 0): Key => [t, c * d, n * d, z];
   const tall = Math.max(k.base_height + 40, s.led_height + 30);
-  // As high up the stem as the light above leaves room for.
-  const up = Math.max(Math.min(24, k.stem - k.base_height - 8), 0);
+  const up = coverUp(k);
+  const OUT = 42;
   const corner = s.mode === 'corner';
-  const aside = (corner ? -2.9 : -2) * k.base_half - 26;
+  const aside = -2 * k.base_half - 26;
   const view: Vec3 = [0.55, -1, 0.75];
   // Halves of a corner lamp's cover go on last; elsewhere the cover is on the stem before the light.
   const stem = corner ? ['stem', ...LIGHT] : STEM;
@@ -60,7 +63,8 @@ function script(id: string, k: Kit, s: Spec, angle: number): Scene {
     case 'seat':
       return { on: ['seat', 'led', 'legs'], from: view, seconds: 3, moves: [[['led', 'legs'], [0.05, 0, 0, 30], [0.9, 0, 0, 0]]] };
     case 'led':
-      return { on: ['plate', 'led', 'legs'], from: view, seconds: 5, moves: [[['led', 'legs'], [0.05, 0, 0, 26], [0.5, 0, 0, 0]]],
+      // A star is soldered on its front, which looks down.
+      return { on: ['plate', 'led', 'legs'], from: s.led_kind === 'star' ? [0.35, -0.7, -0.9] : view, seconds: 5, moves: [[['led', 'legs'], [0.05, 0, 0, 26], [0.5, 0, 0, 0]]],
         dials: { bend: [[0.55, 0], [0.95, 1]] } };
     case 'cage':
       return { on: ['cage', 'plate', 'led', 'legs', 'leads'], from: view, seconds: 5,
@@ -85,7 +89,8 @@ function script(id: string, k: Kit, s: Spec, angle: number): Scene {
       return { on: stem, from: view, seconds: 3, moves: [[['cover', 'inlay'], [0, 0, 0, up]], [['cap'], [0.05, 0, 0, 35], [0.9, 0, 0, 0]]] };
     case 'wire':
       return { on: [...BASE, ...stem, 'wires'], from: [0.12, -1, 0.42], seconds: 8,
-        moves: [[STEM, [0, aside, 0, 0]], [['cover', 'inlay'], [0, aside, 0, up]]],
+        // Beside a corner's base the stem would be in the wall: it waits in front of its seat.
+        moves: corner ? [[stem, [0, 0, 0, OUT]]] : [[STEM, [0, aside, 0, 0]], [['cover', 'inlay'], [0, aside, 0, up]]],
         dials: { plus: [[0.03, 0], [0.24, 1]], middle: [[0.26, 0], [0.48, 1]], minus: [[0.5, 0], [0.68, 1]],
           // Pressed: it lights up. Pressed again: it is off.
           press: [[0.72, 0], [0.75, 1], [0.88, 1], [0.91, 0]], glow: [[0.75, 0], [0.78, 1], [0.9, 1], [0.93, 0]] } };
@@ -95,7 +100,7 @@ function script(id: string, k: Kit, s: Spec, angle: number): Scene {
         const half = (side: string) => ['cover-' + side, ...(s.cover_picture === 'inlay' ? ['cover-picture-' + side] : [])];
         const comes = (way: number): Key[] => [[0.35, way * IN, 0, IN + DOWN], [0.8, 0, 0, DOWN], [0.95, 0, 0, 0]];
         return { on: [...BASE, ...stem, ...half('left'), ...half('right'), 'wires'], from: view, seconds: 6,
-          moves: [[stem, [0.05, 0, 0, 42], [0.3, 0, 0, 0]], [half('left'), ...comes(-1)], [half('right'), ...comes(1)]] };
+          moves: [[stem, [0.05, 0, 0, OUT], [0.3, 0, 0, 0]], [half('left'), ...comes(-1)], [half('right'), ...comes(1)]] };
       }
       return { on: [...BASE, ...STEM, 'wires'], from: view, seconds: 6,
         moves: [
@@ -237,6 +242,25 @@ const group = (...l: THREE.Object3D[]) => {
   for (const o of l) g.add(o);
   return g;
 };
+
+/** A star LED from the back of its board, its solder pads along x. The dome is not in it. */
+function starBoard() {
+  const shape = new THREE.Shape();
+  const at = (r: number, deg: number): [number, number] => [r * Math.cos((deg * Math.PI) / 180), r * Math.sin((deg * Math.PI) / 180)];
+  for (let i = 0; i < 6; i++) {
+    const a = i * 60;
+    for (let d = -21; d <= 21; d += 7) shape[i || d > -21 ? 'lineTo' : 'moveTo'](...at(10, a + d));
+    for (const [r, d] of [[8.5, 23], [7.7, 30], [8.5, 37]]) shape.lineTo(...at(r, a + d));
+  }
+  const board = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 1.6, bevelEnabled: false }), matt(0xe8edf2));
+  const body = rod(3.8, 1.6, 4.6, matt(0xf4f2ea));
+  const pads = [-1, 1].map((x) => {
+    const p = rod(1.2, 1.6, 2.2, metal(0xc9ced6), 16);
+    p.position.x = x * 7.4;
+    return p;
+  });
+  return group(board, body, ...pads, box([-3.2, -8, 1.6], [3.2, -5, 2.2], matt(0x22252a)));
+}
 const tube = (points: THREE.Vector3[], m: THREE.Material) =>
   new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, false, 'centripetal'), 90, 0.75, 7), m);
 /** Shows the first part of a tube. */
@@ -448,32 +472,45 @@ export class Bench {
 
     const h = s.led_height;
     const up = s.mode === 'ceiling';
-    const w = s.led_d / 2;
-    const led = group(rod(w + 0.4, 0, 1, this.bulb), rod(w, 1, 1 + s.led_d * 0.9, this.bulb));
+    const star = s.led_kind === 'star';
+    const w = star ? 2.7 : s.led_d / 2;
+    const led = star ? starBoard() : group(rod(w + 0.4, 0, 1, this.bulb), rod(w, 1, 1 + s.led_d * 0.9, this.bulb));
     const dome = new THREE.Mesh(new THREE.SphereGeometry(w, 24, 16), this.bulb);
-    dome.position.z = 1 + s.led_d * 0.9;
+    dome.position.z = star ? 4.3 : 1 + s.led_d * 0.9;
     led.add(dome);
-    led.position.z = up ? h - 3 : h + 4;
+    // From the back of the LED to the wall's side of its holder.
+    const back = star ? 4.6 : up ? 3 : 4;
+    led.position.z = up ? h - back : h + back;
     if (!up) led.rotation.x = Math.PI;
+    // Its pads face the grooves; under a ceiling the notches beside them do.
+    if (star) led.rotation.z = up ? -Math.PI / 6 : -k.arms;
     this.put('led', led);
 
     // Each leg bends twice: over its arm and down past the end of it. The long one is plus.
     // In a clear tube: over the disc and down along its inside.
-    const over = k.tube ? k.tube[1] - 2 : 16.1;
+    // A star has wires instead: along their grooves, then down in front of the posts, or under a
+    // ceiling straight down past the board's edge.
+    const out = star ? (up ? 8.9 : 7.5) : 1.27;
+    const beside = star || up || k.tube ? 0 : 1.4;
+    const start = star ? 2.4 : 0;
+    const over = star ? (up ? 3 : (k.tube ? k.tube[1] - 1.5 : 12.1) - out) : k.tube ? k.tube[1] - 2.4 : 16.1;
     if (k.tube) this.put('glass', new THREE.Mesh(clearTube(k.tube), CLEAR));
     this.legs = [];
     const legs = group();
     const ends: THREE.Vector3[] = [];
-    (k.tube ? [29.1 - over, 26.1 - over].map((d) => Math.min(d, s.tube_length - 14)) : [13, 10]).forEach((down, i) => {
-      const second = group(rod(0.35, 0, down, steel, 8));
+    (star ? (up ? [1, 1] : [8, 8]) : k.tube ? [29.1 - over, 26.1 - over].map((d) => Math.min(d, s.tube_length - 14)) : [13, 10]).forEach((down, i) => {
+      const stuff = star ? this.wireStuff[i] : steel;
+      const second = group(rod(star ? 0.55 : 0.35, 0, down, stuff, 8));
       second.position.z = over;
-      const first = group(rod(0.35, 0, over, steel, 8), second);
-      first.position.set(1.27, up || k.tube ? 0 : 1.4, 0);
-      const side = group(first);
+      const first = group(rod(star ? 0.55 : 0.35, 0, over, stuff, 8), second);
+      first.position.set(out, beside, -start);
+      // From the pad across the board to the notch beside it.
+      const pad = star && up ? [tube([new THREE.Vector3(6.4, 3.7, -start), new THREE.Vector3(8, 1.6, -start - 0.4), new THREE.Vector3(out, 0, -start)], stuff)] : [];
+      const side = group(first, ...pad);
       side.rotation.z = i * Math.PI;
       legs.add(side);
       this.legs.push(first, second);
-      const end = up ? new THREE.Vector3(1.27, 0, h - 3 - over - down) : new THREE.Vector3(1.27 + over, k.tube ? 0 : 1.4, h + 4 - down);
+      const end = up ? new THREE.Vector3(out, 0, h - back + start - over - down) : new THREE.Vector3(out + over, beside, h + back - start - down);
       ends.push(end.applyAxisAngle(new THREE.Vector3(0, 0, 1), i * Math.PI + (up ? 0 : k.arms)));
     });
     legs.position.z = led.position.z;
@@ -483,10 +520,22 @@ export class Bench {
 
     this.leads = ends.map((end, i) => {
       const x = i ? -1.2 : 1.2;
-      const way = end.clone().setZ(0).normalize();
-      const at = (d: number, z: number) => way.clone().multiplyScalar(d).setZ(z);
-      const points = up ? [end] : [end.clone().setZ(end.z + 2), end, ...(k.tube ? [at(k.tube[1] - 1.2, k.tube[2] + 4), at(2.2, k.tube[2])] : [at(9, h - 12.3), at(2.4, h - 12)]), at(1.6, k.stem - 1)];
-      points.push(new THREE.Vector3(x, 0, k.foot + 21), new THREE.Vector3(x, -1.5, k.foot + 13.5), this.leadEnd(i));
+      const turn = i * Math.PI + (up ? 0 : k.arms);
+      const way = new THREE.Vector3(Math.cos(turn), Math.sin(turn), 0);
+      // `d` out along the arm, `off` beside it: clear of the post, which is 1.2 mm thick.
+      const at = (d: number, z: number, off = 0) => way.clone().multiplyScalar(d).add(new THREE.Vector3(-way.y, way.x, 0).multiplyScalar(off)).setZ(z);
+      const down = (): THREE.Vector3[] => {
+        if (up) return star ? [end.clone().setZ(end.z + 1), end, at(5.2, h - 6), at(2.3, h - 8.6)] : [end];
+        const from = [end.clone().setZ(end.z + 2), end];
+        if (k.tube) {
+          const [, r, z] = k.tube;
+          return [...from, at(r - 1.5, z + (end.z - z) * 0.6), at(r - 2.2, z + 3.5), at(Math.max(r * 0.55, 3), z + 1.6), at(2.2, z)];
+        }
+        return [...from, ...(star ? [at(9, h - 9.6), at(2.3, h - 12.6)] : [at(12.5, h - 11.6, 1.6), at(7, h - 12, 1.5), at(2.3, h - 12.6, 0.3)])];
+      };
+      const points = [...down(), at(1.6, k.stem - 1)];
+      // Out through the window at the stem's foot, 4 mm wide for both.
+      points.push(new THREE.Vector3(x, 0, k.foot + 21), new THREE.Vector3(x * 0.9, -1.5, k.foot + 14), new THREE.Vector3(x * 0.9, -5.5, k.foot + 12.6), this.leadEnd(i));
       return tube(points, this.wireStuff[i]);
     });
     this.put('leads', group(...this.leads));
@@ -537,26 +586,58 @@ export class Bench {
       return new THREE.Vector3(2 - x, y + (i ? 3 : 6), 15).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4);
     };
     const lead = (i: number) => this.leadEnd(i).add(stem);
-    // Wires hang in a bow: the further apart the ends, the higher it is. With the stem in its place they lie under the cover.
-    const run = (a: THREE.Vector3, z: THREE.Vector3, grown: number, m: THREE.Material) => {
+    const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    // While the stem stands beside the base its wires hang in a bow: the further apart the ends, the
+    // higher it is, but under the cover, which is up on the stem. A corner's wires go along `way`,
+    // each point as far out as its place between the two ends, which are `out`.
+    const away = Math.min(stem.length() / 30, 1);
+    const run = (a: THREE.Vector3, z: THREE.Vector3, grown: number, m: THREE.Material, way: THREE.Vector3[], out: [number, number]) => {
       const mid = a.clone().lerp(z, 0.5);
-      mid.z = Math.max(a.z, z.z) + Math.min(a.distanceTo(z) * 0.22, 26);
-      mid.z = Math.min(mid.z, k.base_height - 7 + (s.mode === 'corner' ? Math.abs(mid.x) : 0) + stem.length());
+      mid.z = Math.max(a.z, z.z) + Math.min(a.distanceTo(z) * 0.22, 30);
+      mid.z = Math.min(mid.z, k.base_height - 7 + stem.z + (coverUp(k) - 4) * away);
       mid.y -= 5;
-      const o = tube([a, mid, z], m);
+      mid.x *= 1 - 0.2 * away; // highest over the base's wall
+      const bow = new THREE.QuadraticBezierCurve3(a, mid.clone().multiplyScalar(2).addScaledVector(a, -0.5).addScaledVector(z, -0.5), z);
+      const between = way.length
+        ? way.map((p, i) => p.setZ(p.z + THREE.MathUtils.lerp(...out, (i + 1) / (way.length + 1))))
+        : bow.getPoints(4).slice(1, -1);
+      const o = tube([a, ...between, z], m);
       grow(o, grown);
       this.wires.add(o);
-      return mid;
+      return (o.geometry as THREE.TubeGeometry).parameters.path;
     };
-    const mid = run(source(0), pin(2.5), grown[0], this.wireStuff[0]);
+    let [first, second] = [pin(2.5), pin(-2.5)];
+    // A corner's base has a wall along its fold. It is open behind the button, at the USB-C board and
+    // in front of the stem; in between the wires run beside it.
+    let ways: THREE.Vector3[][] = [[], [], []];
+    if (s.mode === 'corner') {
+      [first, second] = [second, first];
+      const y = second.y;
+      if (k.usb) {
+        const from = source(0).y;
+        ways = [
+          [at(8.5, from + 6, 17.5), at(8.5, -12, 17.5), at(8.5, 6, 17.5), at(8.5, y - 7, 17.5)],
+          [at(3, y - 6, second.z + 5), at(8.5, y - 11, 22.5), at(8.5, 4, 22.5), at(8.5, -5, 22.5), at(5.5, -10.5, 21.5)],
+          [at(-6.5, -16, 20), at(-6.5, from + 6, 18)],
+        ];
+      } else {
+        ways = [
+          [at(-6.5, -31, 23), at(-6, y + 6, (19 + second.z) / 2)],
+          [at(6, y + 6, (19 + second.z) / 2), at(6.5, -22, 19), at(5, -14.5, 20.5)],
+          [at(-5.5, -14, 21.5), at(-4, -23, 25)],
+        ];
+      }
+    }
+    const plus = run(source(0), first, grown[0], this.wireStuff[0], ways[0], [0, 0]);
     if (s.power === 'usb_c' && grown[0] > 0.5) {
       const resistor = rod(1.5, -3.5, 3.5, matt(0xd9b98a), 16);
-      resistor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), pin(2.5).sub(source(0)).normalize());
-      resistor.position.copy(mid);
+      const u = s.mode === 'corner' ? 0.25 : 0.5;
+      resistor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), plus.getTangentAt(u));
+      resistor.position.copy(plus.getPointAt(u));
       this.wires.add(resistor);
     }
-    run(pin(-2.5), lead(0), grown[1], this.wireStuff[0]);
-    run(lead(1), source(1), grown[2], this.wireStuff[1]);
+    run(second, lead(0), grown[1], this.wireStuff[0], ways[1], [0, stem.z]);
+    run(lead(1), source(1), grown[2], this.wireStuff[1], ways[2], [stem.z, 0]);
   }
 
   /** Shows a step at a time in it. */
@@ -598,7 +679,9 @@ export class Bench {
     this.things.get('nut')![0].children[0].rotation.z = dial('nut', 1) * 5 * Math.PI;
     const bend = this.spec.mode === 'ceiling' ? 0 : dial('bend', 1);
     // First over the arm, then down.
-    this.legs.forEach((l, i) => (l.rotation.y = (Math.min(Math.max(bend * 2 - (i % 2), 0), 1) * Math.PI) / 2));
+    // A star's wires start on its front: they hang down and then move out into their grooves.
+    if (this.spec.led_kind === 'star' && this.spec.mode !== 'ceiling') this.legs.forEach((l, i) => (l.rotation.y = i % 2 ? (bend * Math.PI) / 2 : Math.PI - (bend * Math.PI) / 2));
+    else this.legs.forEach((l, i) => (l.rotation.y = (Math.min(Math.max(bend * 2 - (i % 2), 0), 1) * Math.PI) / 2));
     for (const l of this.leads) grow(l, dial('leads', 1));
     if (act.on.includes('wires')) this.wire(this.offset('stem', t), [dial('plus', 1), dial('middle', 1), dial('minus', 1)]);
     this.knob.position.z = -1.7 * dial('press', 0);

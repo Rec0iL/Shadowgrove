@@ -19,6 +19,9 @@
     if (s.mode === 'corner') return Math.floor(2 * half * Math.sqrt(1.5));
     return Math.floor(half * (s.sides ? 2 * Math.tan(Math.PI / s.sides) : Math.SQRT2));
   });
+  /** The narrowest a clear tube may be inside (spec.rs, bore). */
+  const STAR_BORE = 23;
+  const bore = $derived(s.led_kind === 'star' ? STAR_BORE : s.led_d + 5);
   const SHAPES = [
     { n: 4, label: 'Square' },
     { n: 0, label: 'Round' },
@@ -150,6 +153,29 @@
   </section>
 {/if}
 
+<section>
+  <h3>LED</h3>
+  <Choice
+    label="LED"
+    hidden
+    value={s.led_kind}
+    options={[
+      { value: 'hat', label: '5 mm LED' },
+      { value: 'star', label: '1 W star' },
+    ]}
+    onpick={(v) => set(() => {
+      s.led_kind = v;
+      s.led_spot = v === 'star' ? 1 : 1.6;
+      if (v === 'star' && s.tube_inner < STAR_BORE) [s.tube_outer, s.tube_inner] = [30, 26];
+    })}
+  />
+  <p class="note">
+    {s.led_kind === 'star'
+      ? 'A 1 W LED on a star-shaped board, 20 mm wide, with its own resistor (6R8). Brighter and with a smaller spot. It runs far below its full power here, so it stays cool in its printed holder.'
+      : 'A wide-angle "straw hat" LED with two legs.'}
+  </p>
+</section>
+
 {#if !ceiling}
   <section>
     <h3>Light holder</h3>
@@ -161,8 +187,8 @@
     />
     {#if s.clear_tube}
       <div class="group" transition:slide={open}>
-        <Slider label="Outside diameter" unit=" mm" step={0.5} min={s.led_d + 6} max={30} bind:value={() => s.tube_outer, (v) => { s.tube_outer = v; s.tube_inner = Math.min(s.tube_inner, v - 1); }} onchange={change} />
-        <Slider label="Inside diameter" unit=" mm" step={0.5} min={s.led_d + 5} max={s.tube_outer - 1} bind:value={s.tube_inner} onchange={change} />
+        <Slider label="Outside diameter" unit=" mm" step={0.5} min={bore + 1} max={30} bind:value={() => s.tube_outer, (v) => { s.tube_outer = v; s.tube_inner = Math.min(s.tube_inner, v - 1); }} onchange={change} />
+        <Slider label="Inside diameter" unit=" mm" step={0.5} min={bore} max={s.tube_outer - 1} bind:value={s.tube_inner} onchange={change} />
         <Slider label="Length" unit=" mm" min={15} max={150} bind:value={s.tube_length} onchange={change} hint="5 mm at each end sit in printed holders. Longer keeps the foot further away from the light." />
       </div>
     {/if}
@@ -188,8 +214,8 @@
   />
   <p class="note">
     {s.power === 'battery'
-      ? 'A bought battery holder goes in from behind. No cable on the wall.'
-      : `A small USB-C socket board at the bottom; the button moves to the ${s.mode === 'corner' ? 'top' : 'side'}. The LED needs a resistor.`}
+      ? `A bought battery holder goes in from behind. No cable on the wall.${s.led_kind === 'star' ? ' Take alkaline cells: rechargeable ones are too weak for the star. It gets dimmer as they empty.' : ''}`
+      : `A small USB-C socket board at the bottom; the button moves to the ${s.mode === 'corner' ? 'top' : 'side'}. ${s.led_kind === 'star' ? 'The star needs a second resistor, 47 Ω, or it would melt its holder.' : 'The LED needs a resistor.'}`}
   </p>
 </section>
 
