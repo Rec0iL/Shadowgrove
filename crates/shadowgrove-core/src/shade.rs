@@ -343,10 +343,10 @@ impl<'a> Shade<'a> {
             let (ties, loose) = self.settle(&mut f, |i| held(i / w));
             sides.push((f, ties, loose));
         }
-        if s.bridges {
+        if s.bridges && s.braces {
             let mut all = Field::joined(&sides.iter().map(|x| &x.0).collect::<Vec<_>>());
             let (w, side, held) = (all.w, sides[0].0.w - 1, self.held(&all));
-            let (bars, weak) = all.brace(|i| held(i / w), side, self.bar(), s.thickness, whole);
+            let (bars, weak) = all.brace(|i| held(i / w), side, self.bar(), s.thickness, whole, s.load);
             (report.braces, report.weak) = (bars.len(), weak);
             for bar in bars {
                 let k = (bar[0][0].min(bar[1][0]) as usize / side).min(sides.len() - 1);
@@ -413,8 +413,8 @@ impl<'a> Shade<'a> {
         let mut f = Field { w, h: w, dx: d, dy: d, v, wraps: false };
         let rim = |i: usize| past[i] > -RIM;
         let (mut ties, loose) = self.settle(&mut f, rim);
-        if s.bridges {
-            let (bars, weak) = f.brace(rim, w, s.bridge_width, s.thickness, false);
+        if s.bridges && s.braces {
+            let (bars, weak) = f.brace(rim, w, s.bridge_width, s.thickness, false, s.load);
             (report.braces, report.weak) = (bars.len(), weak);
             ties.bars.extend(bars.iter().map(|b| b.map(|p| p.map(|v| v * d))));
         }

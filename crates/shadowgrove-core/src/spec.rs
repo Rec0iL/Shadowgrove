@@ -116,6 +116,9 @@ pub struct Spec {
     pub min_width: f64,
     pub bridges: bool,
     pub bridge_width: f64,
+    /// Bars beyond the bridges, for pieces that hold less than `load` times their own weight.
+    pub braces: bool,
+    pub load: f64,
     pub power: Power,
     /// Hole in the base for the push button, and the diameter of its head.
     pub switch_hole: f64,
@@ -167,6 +170,8 @@ impl Default for Spec {
             min_width: 0.8,
             bridges: true,
             bridge_width: 1.0,
+            braces: true,
+            load: 10.0,
             power: Power::Battery,
             switch_hole: 12.0,
             switch_head: 14.0,
@@ -214,6 +219,7 @@ impl Spec {
         fix(&mut self.thickness, 0.8, 5.0, 2.0);
         fix(&mut self.min_width, 0.2, 5.0, 0.8);
         fix(&mut self.bridge_width, 0.4, 6.0, 1.0);
+        fix(&mut self.load, 1.0, 100.0, 10.0);
         fix(&mut self.switch_hole, 6.0, 25.0, 12.0);
         self.switch_head = if self.switch_head.is_finite() { self.switch_head } else { 14.0 }
             .clamp(self.switch_hole + 0.5, self.switch_hole + 12.0);

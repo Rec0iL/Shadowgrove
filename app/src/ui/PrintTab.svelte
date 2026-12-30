@@ -1,5 +1,6 @@
 <script lang="ts">
   import { flip } from 'svelte/animate';
+  import { slide } from 'svelte/transition';
   import { studio } from '../lib/state.svelte';
   import type { Part } from '../lib/types';
   import Choice from './Choice.svelte';
@@ -8,6 +9,7 @@
   import Toggle from './Toggle.svelte';
 
   let { onneeds }: { onneeds: () => void } = $props();
+  const open = { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220 };
 
   const s = $derived(studio.spec);
   const change = (live: boolean) => studio.changed(live);
@@ -69,8 +71,18 @@
 
 <section>
   <h3>Bridges and thin lines</h3>
-  <Toggle label="Add bridges" hint="Loose bits are tied to the rest. A heavy piece gets as many bars as its weight needs." checked={s.bridges} onpick={(v) => set(() => (s.bridges = v))} />
+  <Toggle label="Add bridges" hint="Loose bits are tied to the rest." checked={s.bridges} onpick={(v) => set(() => (s.bridges = v))} />
   <Slider label="Width of a bridge" unit=" mm" step={0.1} min={0.4} max={3} bind:value={s.bridge_width} onchange={change} />
+  {#if s.bridges}
+    <div class="group" transition:slide={open}>
+      <Toggle label="Extra bars for heavy pieces" hint="Pieces that hold on to too little get more bars. Off: only loose bits are tied." checked={s.braces} onpick={(v) => set(() => (s.braces = v))} />
+      {#if s.braces}
+        <div transition:slide={open}>
+          <Slider label="Must hold its own weight" unit=" ×" min={1} max={60} bind:value={s.load} onchange={change} hint="A piece that holds less gets bars. Lower: fewer bars. Higher: it bears more knocks." />
+        </div>
+      {/if}
+    </div>
+  {/if}
   <Slider label="Thinnest line" unit=" mm" step={0.1} min={0.4} max={2} bind:value={s.min_width} onchange={change} hint="Anything thinner in the picture is made this wide. Twice the nozzle is a good start." />
 </section>
 
@@ -124,6 +136,7 @@
 
 <style>
   section,
+  .group,
   .all {
     display: grid;
     gap: 8px;

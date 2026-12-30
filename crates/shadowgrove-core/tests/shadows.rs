@@ -397,6 +397,19 @@ fn a_heavy_sign_hangs_on_more_than_one_bar() {
 }
 
 #[test]
+fn bars_come_where_the_user_asks_for_them() {
+    // Seven branches on wide stems round a tall lamp: each holds about 18 times its weight.
+    let pic = make(&Pattern { kind: Kind::Leaves, seed: 1, detail: 0.4 });
+    let of = |braces: bool, load: f64| {
+        let r = build(&spec(|s| { (s.sides, s.half, s.led_height, s.reach) = (0, 99.0, 210.0, 0.95); s.placement.width = 1200.0; (s.braces, s.load) = (braces, load) }), &pic).1;
+        assert_eq!((r.loose, r.weak), (0, 0));
+        r.braces
+    };
+    assert_eq!((of(true, Spec::default().load), of(false, 40.0)), (0, 0));
+    assert!(of(true, 40.0) > 0);
+}
+
+#[test]
 fn the_survey_sees_what_is_lost() {
     let all = Picture::from_bytes(1, 1, &[255]).unwrap();
     let of = |f: fn(&mut Spec)| build(&spec(f), &all).1;

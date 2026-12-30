@@ -36,6 +36,8 @@ export interface Spec {
   min_width: number;
   bridges: boolean;
   bridge_width: number;
+  braces: boolean;
+  load: number;
   power: Power;
   switch_hole: number;
   switch_head: number;
@@ -188,6 +190,8 @@ export const DEFAULTS: Spec = {
   min_width: 0.8,
   bridges: true,
   bridge_width: 1,
+  braces: true,
+  load: 10,
   power: 'battery',
   switch_hole: 12,
   switch_head: 14,

@@ -11,9 +11,7 @@ use std::f64::consts::TAU;
 
 /// PLA, g per mm³.
 const WEIGHT: f64 = 1.24e-3;
-/// A shade is lifted off, turned round and knocked: it has to bear this many times its weight.
-const KNOCK: f64 = 40.0;
-/// Stress a print bears bent along its layers, and across them, N/mm².
+/// Stress a print bears bent along its layers, and across them, N/mm²: about half of what breaks it.
 const FLAT: f64 = 30.0;
 const UPRIGHT: f64 = 15.0;
 /// Longer bars bend themselves, and cross too much light. In mm.
@@ -142,8 +140,9 @@ impl Field {
         level
     }
 
-    /// Every piece whose front is too weak, for walls `thick` mm thick that bear `stress`.
-    fn weak(&self, level: &[u32], solid: &Bits, thick: f64, stress: f64) -> Vec<Weak> {
+    /// Every piece whose front is too weak for `load` times its weight, for walls `thick` mm thick
+    /// that bear `stress`.
+    fn weak(&self, level: &[u32], solid: &Bits, thick: f64, stress: f64, load: f64) -> Vec<Weak> {
         let span = self.span();
         // Runs of nodes of one level, all thin or all thick: what they weigh and how stiff they are
         // follows from their ends alone.
@@ -319,7 +318,7 @@ impl Field {
                 };
                 let tilt = 0.5 * (2.0 * stiff(u, v)).atan2(stiff(u, u) - stiff(v, v));
                 let newton = whole[0] * self.dx * self.dy * thick * WEIGHT * 9.81e-3;
-                let needs = newton * KNOCK * long;
+                let needs = newton * load * long;
                 let from = |x: u32, y: u32| {
                     let p = place(x as usize, y);
                     [p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]]
@@ -367,17 +366,17 @@ impl Field {
         is
     }
 
-    /// Adds bars until every piece is held well enough for its weight, none of them across the
+    /// Adds bars until every piece holds `load` times its weight, none of them across the
     /// edge of a side `side` nodes wide. Returns them in nodes, and how many pieces are still weak
     /// because no bar would reach.
-    pub fn brace(&mut self, held: impl Fn(usize) -> bool, side: usize, width: f64, thick: f64, upright: bool) -> (Vec<[[f64; 2]; 2]>, usize) {
+    pub fn brace(&mut self, held: impl Fn(usize) -> bool, side: usize, width: f64, thick: f64, upright: bool, load: f64) -> (Vec<[[f64; 2]; 2]>, usize) {
         let stress = if upright { UPRIGHT } else { FLAT };
         let mut bars = Vec::new();
         let held = Bits::new(self.w, self.h, |x, y| held(y * self.w + x));
         loop {
             let solid = self.thick(2.5 * width);
             let level = self.levels(&held, &solid);
-            let mut weak = self.weak(&level, &solid, thick, stress);
+            let mut weak = self.weak(&level, &solid, thick, stress, load);
             weak.sort_by_key(|w| (std::cmp::Reverse(w.size), w.at));
             // Where no bar reaches past a weak place, none further along the same neck helps either.
             let mut stuck: Vec<(Vec<bool>, usize)> = Vec::new();
@@ -452,7 +451,7 @@ mod tests {
     }
     fn brace(f: &mut Field) -> (usize, usize) {
         let w = f.w;
-        let (bars, weak) = f.brace(|i| i / w <= 16, w, 1.0, 2.0, false);
+        let (bars, weak) = f.brace(|i| i / w <= 16, w, 1.0, 2.0, false, 40.0);
         (bars.len(), weak)
     }
 
@@ -490,7 +489,7 @@ mod tests {
         let ink = |x: f64, y: f64| y <= 5.0 || (x - 60.0).abs() < 0.6 || y > 70.0 && (x - 60.0).abs() < 55.0;
         let v = (0..w * h).map(|i| if ink((i % w) as f64 * 0.5, (i / w) as f64 * 0.5) { 1.0 } else { 0.0 }).collect();
         let mut f = Field { w, h, dx: 0.5, dy: 0.5, v, wraps: false };
-        let (bars, weak) = f.brace(|i| i / w <= 8, w, 1.0, 2.0, false);
+        let (bars, weak) = f.brace(|i| i / w <= 8, w, 1.0, 2.0, false, 40.0);
         assert_eq!((bars.len(), weak), (0, 1));
     }
 
@@ -506,7 +505,7 @@ mod tests {
         let ink = |x: f64, y: f64| y <= 5.0 || y < 22.0 && [100.0, 180.0, 260.0].iter().any(|b| (x - b).abs() < 0.6) || (x - 180.0).abs() < 90.0 && y > 20.0 && y < 65.0;
         let v = (0..w * h).map(|i| if ink((i % w) as f64 * 0.5, (i / w) as f64 * 0.5) { 1.0 } else { 0.0 }).collect();
         let mut f = Field { w, h, dx: 0.5, dy: 0.5, v, wraps: true };
-        let (bars, weak) = f.brace(|i| i / w <= 8, w, 1.0, 2.0, true);
+        let (bars, weak) = f.brace(|i| i / w <= 8, w, 1.0, 2.0, true, 40.0);
         assert!(bars.len() <= 6 && weak == 0, "{} bars, {weak} weak", bars.len());
     }
 

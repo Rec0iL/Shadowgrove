@@ -81,7 +81,7 @@
         id: 'weak',
         level: 'warn',
         icon: 'alert',
-        text: `${report.weak === 1 ? '1 heavy piece hangs' : `${report.weak} heavy pieces hang`} on too little. Make the bridges wider or the wall thicker.`,
+        text: `${report.weak === 1 ? '1 heavy piece hangs' : `${report.weak} heavy pieces hang`} on too little. Make the bridges wider or the wall thicker, or let them hold less.`,
       });
     const ties = report.bridges.length - report.braces;
     if (report.bridges.length > 0)

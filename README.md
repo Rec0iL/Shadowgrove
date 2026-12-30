@@ -25,7 +25,7 @@ Nothing to install, no account. Your pictures stay on your computer.
 - **A clear tube for the light:** a piece of acrylic tube in your size takes the place of the printed arms, so nothing beside the light throws a stripe.
 - **Follows your hand:** shadow, shade and cover picture move with the mouse; the exact parts follow within a second.
 - **One base, many pictures:** magnets let you swap the shade.
-- **It holds together:** loose pieces get bridges, heavy ones as many bars as their weight needs, and lines too thin to print are widened.
+- **It holds together:** loose pieces get bridges, heavy ones as many bars as their weight needs (you set how much they must hold, or switch the bars off), and lines too thin to print are widened.
 - **How to build:** an animated guide puts your own lamp together step by step, wiring included, with a parts list and a sketch of everything to buy.
 - **Files:** STL and 3MF, ready to print, with the same list and steps as text.
 
