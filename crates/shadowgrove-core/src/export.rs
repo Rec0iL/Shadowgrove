@@ -6,7 +6,7 @@ use std::io::{Cursor, Error, Result, Write as _};
 use serde::Serialize;
 
 use crate::mesh::TriMesh;
-use crate::spec::{CoverPicture, Mode, Power, Spec};
+use crate::spec::{CoverPicture, Mode, Power, Spec, UsbMount};
 use crate::{Group, Part, base};
 
 pub fn stl(m: &TriMesh) -> Vec<u8> {
@@ -147,7 +147,12 @@ pub fn needs(s: &Spec) -> Vec<Need> {
             });
         }
         Power::UsbC => {
-            add("usb", 1, "USB-C socket board".into(), "Up to 19 mm wide and 17 mm long, with the two 5.1 kOhm resistors already on it. Any 5 V charger will do.".into());
+            let (w, l, h, t) = (s.usb_width, s.usb_length, s.usb_height, s.usb_thickness);
+            if s.usb_mount == UsbMount::Board {
+                add("usb", 1, format!("USB-C socket board, {w} x {l} mm"), "The first number is the side the socket looks out of, the second how far the board goes in. With the two 5.1 kOhm resistors on it, often marked 512: without them many chargers give no power. Any 5 V charger will do.".into());
+            } else {
+                add("usb", 1, format!("USB-C socket in a front plate, {w} x {h} mm"), format!("The plate is {t} mm thick; its screw holes stay empty. With the two 5.1 kOhm resistors on it, often marked 512: without them many chargers give no power. Any 5 V charger will do."));
+            }
             if s.star() {
                 add("resistor", 1, "Resistor, 47 Ohm".into(), "A quarter watt is enough. It comes on top of the one on the star: without it the star gets hot enough to melt its holder.".into());
             } else {
@@ -193,7 +198,12 @@ pub fn steps(s: &Spec, inlay: bool) -> Vec<Step> {
     if battery {
         add("power", "Fit the battery holder", "Push it into its box from behind. Its wires go through the slot into the base.");
     } else {
-        add("power", "Fit the USB-C board", "Glue it onto its bench, socket in the opening.");
+        let wires = "Solder a wire to + (V or VBUS) and one to - (G or GND) first; the other contacts stay empty.";
+        if s.usb_mount == UsbMount::Board {
+            add("power", "Fit the USB-C board", &format!("{wires} Then glue the board onto its bench between the two rails, socket in the opening."));
+        } else {
+            add("power", "Fit the USB-C socket", &format!("{wires} Then push the plate into its slot from above, socket outwards, with a drop of glue at each end."));
+        }
     }
     let star = "Solder a long, thin wire to a + pad on the front of the star and one to the - pad opposite it. Keep the joints flat, leave the small resistor on the board as it is, and mark the wire from +. ";
     if s.star() && ceiling {

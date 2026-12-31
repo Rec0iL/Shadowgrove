@@ -8,7 +8,7 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, SQRT_2, TAU};
 use manifold_rust::linalg::{Mat3x4, Vec2, Vec3};
 use manifold_rust::manifold::Manifold as Solid;
 
-use crate::base::{BAY, BAY_TOP, BAY_WALL, BOSS, FRAME, STEM, all, bore, cuboid, lift, rod, tab_wall, towards};
+use crate::base::{BAY, BAY_TOP, BAY_WALL, BOSS, FRAME, SKIN, STEM, all, bore, cuboid, lift, rod, tab_wall, towards, usb_seat};
 use crate::spec::{COVER, FLOOR, Power, Spec};
 
 /// The stem stands this far out of the fold, where there is room for it.
@@ -20,10 +20,6 @@ const MITRE: f64 = 2.4;
 /// Pegs that keep the halves in line: how far from the middle, and how far out of the fold.
 const PEGS: [f64; 2] = [24.0, 36.0];
 const PEG_Z: f64 = 14.0;
-/// The USB-C board lies across the fold: height of its bench, half the room it takes, its depth.
-pub const USB_BENCH: f64 = 15.0;
-const USB_SIDE: f64 = 12.0;
-const USB_DEEP: f64 = 19.0;
 /// From the fold to the battery holder, along the wall: its box stays clear of the stem.
 pub const BAY_IN: f64 = BAY_TOP + SQRT_2 * (STEM + 0.4) + BAY_WALL;
 
@@ -32,7 +28,12 @@ impl Spec {
     pub(crate) fn tips(&self) -> [f64; 2] {
         let out = self.base_half() * SQRT_2;
         let button = out - self.button_side();
-        if self.power == Power::Battery { [button, out] } else { [out - USB_SIDE, button] }
+        if self.power == Power::Battery { [button, out] } else { [out - self.usb_side(), button] }
+    }
+
+    /// Half the width a USB-C socket needs in its tip. It lies across the fold.
+    fn usb_side(&self) -> f64 {
+        self.usb_half() + 1.0
     }
 
     /// Half the width the button needs in its tip.
@@ -51,7 +52,7 @@ pub fn least_half(s: &Spec) -> f64 {
     let power = if s.power == Power::Battery {
         (BAY_IN + BAY[1] + BAY_WALL) / SQRT_2 + BAY[0] / 2.0 + BAY_WALL
     } else {
-        USB_SIDE + USB_DEEP + PEGS[1] + 3.0
+        s.usb_side() + s.usb_deep() + 1.0 + PEGS[1] + 3.0
     };
     button.max(power) / SQRT_2 + 1.5
 }
@@ -116,7 +117,7 @@ fn button_room(s: &Spec, side: f64, deep: f64) -> Solid {
 
 fn usb_room(s: &Spec, side: f64) -> Solid {
     let face = s.tips()[0];
-    towards(cuboid([face - USB_DEEP - 1.0, -side, USB_BENCH], [face - FLOOR, side, 200.0]), -FRAC_PI_2)
+    towards(cuboid([face - s.usb_deep() - 2.0, -side, s.usb_bench()], [face - FLOOR, side, 200.0]), -FRAC_PI_2)
 }
 
 fn bay(way: f64, more: f64, z0: f64, z1: f64) -> Solid {
@@ -168,15 +169,10 @@ pub fn tray(s: &Spec, way: f64) -> Solid {
         }
         Power::Battery => {}
         Power::UsbC => {
-            // A bench across the fold for a small USB-C socket board, glued down against the opening.
-            let (w, z) = (USB_SIDE - 1.0, USB_BENCH);
-            let face = tips[0] - 1.2;
-            let bench = cuboid([face - 18.0, -w, 0.0], [face, w, z]);
-            let rail = |y: f64| cuboid([face - 18.0, y - 0.7, 0.0], [face - 0.5, y + 0.7, z + 2.5]);
-            add.push(towards(all(vec![bench, rail(w - 0.7), rail(0.7 - w)]), -FRAC_PI_2).intersection(&outside));
-            open.push(usb_room(s, w - 1.4));
-            cut.push(towards(cuboid([face - 18.0, 1.4 - w, z], [face, w - 1.4, z + 9.0]), -FRAC_PI_2));
-            cut.push(towards(cuboid([face - 1.0, -5.0, s.usb_z() - 2.1], [face + 3.0, 5.0, s.usb_z() + 2.1]), -FRAC_PI_2));
+            let (seat, room) = usb_seat(s, tips[0] - SKIN, 0.0);
+            add.push(seat.intersection(&outside));
+            open.push(usb_room(s, s.usb_width / 2.0 + s.clearance));
+            cut.push(room);
         }
     }
     let shell = add.remove(0) - all(open).intersection(&inside);
@@ -195,7 +191,7 @@ pub fn cover(s: &Spec, way: f64) -> Solid {
     free.push(button_room(s, s.nut().max(s.switch_head) / 2.0 + 1.5, 14.0));
     match s.power {
         Power::Battery => free.push(bay(-1.0, BAY_WALL + 0.3, 0.0, BAY_TOP)),
-        Power::UsbC => free.push(usb_room(s, USB_SIDE + 0.5)),
+        Power::UsbC => free.push(usb_room(s, s.usb_side() + 0.5)),
     }
     let mut cut = vec![rod([0.0; 2], 0.0, 300.0, STEM + s.clearance, STEM + s.clearance)];
     if s.magnets {

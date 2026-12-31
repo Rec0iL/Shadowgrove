@@ -30,7 +30,7 @@ Nothing to install, no account. Your pictures stay on your computer.
 - **Files:** STL and 3MF, ready to print, with the same list and steps as text.
 
 The base takes one LED (5 mm, or a 1 W one on a 20 mm star board), a push button that stays in
-(12, 16, 19 or 22 mm) and either two AA batteries or USB-C.
+(12, 16, 19 or 22 mm) and either two AA batteries or USB-C (the usual socket boards and screw-on sockets, 12 to 30 mm wide).
 
 > [!NOTE]
 > Shadowgrove is new, and nobody has printed a whole lamp with it yet. Start with the test print

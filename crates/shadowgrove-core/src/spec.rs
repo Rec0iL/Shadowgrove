@@ -95,6 +95,17 @@ pub enum LedKind {
     Star,
 }
 
+/// How a bought USB-C socket is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsbMount {
+    /// The socket lies on its board: glued onto a bench.
+    #[default]
+    Board,
+    /// The socket stands in a front plate, made to be screwed on: the plate slides into a slot.
+    Plate,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Spec {
@@ -130,6 +141,14 @@ pub struct Spec {
     pub braces: bool,
     pub load: f64,
     pub power: Power,
+    pub usb_mount: UsbMount,
+    /// Of the board or the plate, along the wall the socket looks out of.
+    pub usb_width: f64,
+    /// Of the board, into the base.
+    pub usb_length: f64,
+    /// Of the plate.
+    pub usb_height: f64,
+    pub usb_thickness: f64,
     /// Hole in the base for the push button, and the diameter of its head.
     pub switch_hole: f64,
     pub switch_head: f64,
@@ -184,6 +203,11 @@ impl Default for Spec {
             braces: true,
             load: 10.0,
             power: Power::Battery,
+            usb_mount: UsbMount::Board,
+            usb_width: 21.5,
+            usb_length: 12.5,
+            usb_height: 6.8,
+            usb_thickness: 1.5,
             switch_hole: 12.0,
             switch_head: 14.0,
             magnets: true,
@@ -215,6 +239,8 @@ pub const SLIDE: f64 = 0.3;
 /// From the light to the upper edge of a blacked-out shade; the lamp's cap ends below it, unless a clear
 /// tube has a wall over 3 mm.
 pub const OVER: f64 = 14.0;
+/// Half the room for the plastic body of a USB-C plug: sideways, up and down.
+pub const PLUG: [f64; 2] = [6.5, 3.5];
 /// Width of a star LED's board.
 pub const STAR: f64 = 20.0;
 
@@ -238,6 +264,12 @@ impl Spec {
         fix(&mut self.switch_hole, 6.0, 25.0, 12.0);
         self.switch_head = if self.switch_head.is_finite() { self.switch_head } else { 14.0 }
             .clamp(self.switch_hole + 0.5, self.switch_hole + 12.0);
+        // A plate has to reach past both sides of the plug.
+        let least = if self.usb_mount == UsbMount::Plate { 16.0 } else { 12.0 };
+        fix(&mut self.usb_width, least, 30.0, 21.5);
+        fix(&mut self.usb_length, 8.0, 25.0, 12.5);
+        fix(&mut self.usb_height, 4.0, 14.0, 6.8);
+        fix(&mut self.usb_thickness, 0.8, 3.0, 1.5);
         fix(&mut self.magnet_d, 3.0, 10.0, 6.0);
         fix(&mut self.magnet_h, 1.0, 2.4, 2.0);
         fix(&mut self.clearance, 0.0, 0.6, 0.2);
@@ -377,7 +409,10 @@ impl Spec {
         if self.cornered() {
             // The button lies in the fold, the batteries flat on one wall.
             let bay = if self.power == Power::Battery { crate::base::BAY_TOP * self.wide() } else { 0.0 };
-            return (self.switch_z() + button / 2.0 + 0.5).max(bay) + self.cover();
+            // The cover's lip reaches 3 mm down to the USB-C socket's plate and the plug.
+            let high = if self.usb_mount == UsbMount::Plate { PLUG[1].max(self.usb_height / 2.0) } else { PLUG[1] };
+            let usb = if self.power == Power::UsbC { self.usb_z() + high + 3.0 } else { 0.0 };
+            return (self.switch_z() + button / 2.0 + 0.5).max(bay).max(usb) + self.cover();
         }
         (button + 1.0 + FLOOR + COVER).max(26.0)
     }

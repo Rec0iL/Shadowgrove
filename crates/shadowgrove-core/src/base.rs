@@ -12,7 +12,7 @@ use crate::mesh::TriMesh;
 use crate::picture::Picture;
 use crate::raster::Field;
 use crate::shade::IDENTITY;
-use crate::spec::{COVER, CoverPicture, FLOOR, Mode, Power, STAR, Spec};
+use crate::spec::{COVER, CoverPicture, FLOOR, Mode, PLUG, Power, STAR, Spec, UsbMount};
 use crate::trace::outlines;
 use crate::{Group, Part, corner};
 
@@ -28,6 +28,10 @@ const STEM_BORE: f64 = 3.2;
 const WINDOW: f64 = 14.0;
 /// From the USB-C board's bench to the middle of its socket.
 const SOCKET: f64 = 3.2;
+/// What is left of the wall in front of the board or plate.
+pub(crate) const SKIN: f64 = 1.2;
+/// Walls beside the board or plate, and behind the plate's ends.
+const RAIL: f64 = 1.4;
 /// Width of the magnet frame's ring, and of the walls round its magnets.
 pub(crate) const FRAME: f64 = 3.4;
 pub(crate) const BOSS: f64 = 1.6;
@@ -60,13 +64,31 @@ impl Spec {
         if self.cornered() { self.tips()[usize::from(self.power == Power::UsbC)] } else { self.base_half() }
     }
 
-    /// Height of the USB-C board's bench, and of its socket's middle.
+    /// Half the width of the USB-C socket's seat with its walls.
+    pub(crate) fn usb_half(&self) -> f64 {
+        self.usb_width / 2.0 + self.clearance + RAIL
+    }
+
+    /// How far the seat reaches into the base. A board comes down behind the wall and then goes
+    /// 2.5 mm forward; a short one leaves room for its wires.
+    pub(crate) fn usb_deep(&self) -> f64 {
+        if self.usb_mount == UsbMount::Board { (self.usb_length + 3.0).max(18.0) } else { 18.0 }
+    }
+
+    /// Height of the USB-C board's bench or the plate's lower edge, and of the socket's middle. In a
+    /// corner the walls rise to both sides: a wide one lies higher.
     pub fn usb_bench(&self) -> f64 {
-        if self.cornered() { corner::USB_BENCH } else { 5.0 }
+        if self.cornered() {
+            self.usb_half() + 4.0
+        } else if self.usb_mount == UsbMount::Board {
+            5.0
+        } else {
+            (8.2 - self.usb_height / 2.0).max(FLOOR)
+        }
     }
 
     pub fn usb_z(&self) -> f64 {
-        self.usb_bench() + SOCKET
+        self.usb_bench() + if self.usb_mount == UsbMount::Board { SOCKET } else { self.usb_height / 2.0 }
     }
 
     /// Where the stem's lower end stands.
@@ -161,7 +183,7 @@ pub struct Kit {
     /// The battery holder's box: two corners. In a corner lamp as it lies on the left wall, x away
     /// from the fold.
     pub bay: Option<[[f64; 3]; 2]>,
-    /// How far out the USB-C board's front is, and how high it lies.
+    /// How far out the front of the USB-C board or plate is, and how high its lower side.
     pub usb: Option<[f64; 2]>,
 }
 
@@ -176,7 +198,7 @@ pub fn kit(s: &Spec) -> Kit {
     } else {
         [[-BAY[0] / 2.0, y, 0.0], [BAY[0] / 2.0, y + BAY[1], BAY[2]]]
     };
-    let front = if s.cornered() { s.tips()[0] } else { b - sag(11.0) };
+    let front = if s.cornered() { s.tips()[0] } else { b - sag(s.usb_half()) };
     Kit {
         floor: FLOOR,
         foot: s.foot(),
@@ -191,7 +213,7 @@ pub fn kit(s: &Spec) -> Kit {
         arms: arms(s),
         tube: s.tubed().then(|| [s.tube_outer / 2.0, s.tube_inner / 2.0, tube_foot(s), tube_foot(s) + s.tube_length]),
         bay: battery.then_some(bay),
-        usb: (!battery).then(|| [front - 1.2, s.usb_bench()]),
+        usb: (!battery).then(|| [front - SKIN, s.usb_bench()]),
     }
 }
 
@@ -349,18 +371,56 @@ fn tray(s: &Spec) -> Solid {
             cut.push(cuboid([x - 7.0, y0 - BAY_WALL - 1.0, BAY[2] - 4.0], [x - 2.0, y0 + 0.1, BAY[2] + BAY_WALL + 1.0]));
         }
         Power::UsbC => {
-            // A bench for a small USB-C socket board, glued down against the opening.
-            let w = 11.0;
+            let w = s.usb_half();
             let sag = if s.round() { b - (b * b - w * w).sqrt() } else { 0.0 };
-            let face = b - 1.2 - sag;
-            let bench = cuboid([face - 18.0, -w, FLOOR - 0.1], [face, w, s.usb_bench()]);
-            let rail = |y: f64| cuboid([face - 18.0, y - 0.7, FLOOR - 0.1], [face - 0.5, y + 0.7, 7.5]);
-            add.push(towards(all(vec![bench, rail(w - 0.7), rail(0.7 - w)]), -FRAC_PI_2));
-            cut.push(towards(cuboid([face - 3.0, 1.4 - w, 5.0], [face, w - 1.4, 17.0]), -FRAC_PI_2));
-            cut.push(towards(cuboid([face - 1.0, -5.0, s.usb_z() - 2.1], [b + 1.0, 5.0, s.usb_z() + 2.1]), -FRAC_PI_2));
+            let (seat, room) = usb_seat(s, b - SKIN - sag, FLOOR - 0.1);
+            add.push(seat);
+            cut.push(room);
         }
     }
     all(add) - all(cut)
+}
+
+/// What holds a USB-C socket at the bottom, its front at `face`, and what is cut out for it.
+pub(crate) fn usb_seat(s: &Spec, face: f64, floor: f64) -> (Solid, Solid) {
+    let (w, z, mid) = (s.usb_half(), s.usb_bench(), s.usb_z());
+    let inner = w - RAIL;
+    let back = face - s.usb_deep();
+    let hole = |x: f64, half: f64, high: f64| cuboid([x, -half, mid - high], [face + 30.0, half, mid + high]);
+    let (seat, room) = if s.usb_mount == UsbMount::Board {
+        // A bench between two rails, glued down against the wall. The wall stops the board; the plug's
+        // body goes in as far as it can.
+        let rail = |y: f64| cuboid([back, y - RAIL / 2.0, floor], [face - 0.5, y + RAIL / 2.0, z + 2.5]);
+        let bench = cuboid([back, -w, floor], [face, w, z]);
+        let legs = (inner - 1.0).min(6.0);
+        (
+            vec![bench, rail(w - RAIL / 2.0), rail(RAIL / 2.0 - w)],
+            vec![
+                cuboid([back, -inner, z], [face, inner, z + 9.0]),
+                // Under the board there are solder joints: of the socket's legs in the middle, of the pins at the back.
+                cuboid([back, -legs, z - 1.5], [face, legs, z + 1.0]),
+                cuboid([back, -inner, z - 1.5], [face - s.usb_length + 4.0, inner, z + 1.0]),
+                hole(face - 1.0, 5.0, 2.1),
+                hole(face + 0.8, PLUG[0], PLUG[1]),
+            ],
+        )
+    } else {
+        // A slot that is open on top. Only the plate's ends touch it, where its screw holes are.
+        let rear = face - s.usb_thickness - s.clearance;
+        let free = (s.usb_width / 2.0 - 2.2).max(4.8);
+        let block = cuboid([rear - 2.0, -w, floor], [face, w, z + s.usb_height]);
+        (
+            vec![block],
+            vec![
+                cuboid([rear, -inner, z], [face, inner, 200.0]),
+                cuboid([back, -free, z], [face, free, 200.0]),
+                hole(face - 1.0, PLUG[0], PLUG[1]),
+                // The socket stands out a little: it has to pass the wall on its way down.
+                cuboid([face - 1.0, -5.0, mid], [face + 30.0, 5.0, 200.0]),
+            ],
+        )
+    };
+    (towards(all(seat), -FRAC_PI_2), towards(all(room), -FRAC_PI_2))
 }
 
 fn cover(s: &Spec) -> Solid {
@@ -378,7 +438,7 @@ fn cover(s: &Spec) -> Solid {
     let gap = |half: f64| cuboid([b - 14.0, -half, top - COVER - 5.0], [b + 1.0, half, top - COVER]);
     cut.push(towards(gap(s.nut().max(s.switch_head) / 2.0 + 1.5), s.switch_angle()));
     if s.power == Power::UsbC {
-        cut.push(towards(gap(12.5), -FRAC_PI_2));
+        cut.push(towards(gap(s.usb_half() + 1.5), -FRAC_PI_2));
     }
     all(vec![s.slab(b, top - COVER, top), lip]) - all(cut)
 }

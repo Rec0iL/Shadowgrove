@@ -1,6 +1,7 @@
 /** The engine's spec and answers, as JSON (crates/shadowgrove-core/src/spec.rs, shade.rs). */
 export type Mode = 'wall' | 'corner' | 'ceiling';
 export type Power = 'battery' | 'usb_c';
+export type UsbMount = 'board' | 'plate';
 export type LedKind = 'hat' | 'star';
 export type CoverPicture = 'none' | 'inlay' | 'glued';
 export type Vec3 = [number, number, number];
@@ -40,6 +41,11 @@ export interface Spec {
   braces: boolean;
   load: number;
   power: Power;
+  usb_mount: UsbMount;
+  usb_width: number;
+  usb_length: number;
+  usb_height: number;
+  usb_thickness: number;
   switch_hole: number;
   switch_head: number;
   magnets: boolean;
@@ -150,6 +156,7 @@ export interface Kit {
   /** Outer and inner radius, lower and upper end. */
   tube: [number, number, number, number] | null;
   bay: [Vec3, Vec3] | null;
+  /** How far out the front of the USB-C board or plate is, and how high its lower side. */
   usb: [number, number] | null;
 }
 
@@ -195,6 +202,11 @@ export const DEFAULTS: Spec = {
   braces: true,
   load: 10,
   power: 'battery',
+  usb_mount: 'board',
+  usb_width: 21.5,
+  usb_length: 12.5,
+  usb_height: 6.8,
+  usb_thickness: 1.5,
   switch_hole: 12,
   switch_head: 14,
   magnets: true,

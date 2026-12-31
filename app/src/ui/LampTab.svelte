@@ -3,6 +3,7 @@
   import { studio } from '../lib/state.svelte';
   import Choice from './Choice.svelte';
   import Slider from './Slider.svelte';
+  import Socket from './Socket.svelte';
   import Toggle from './Toggle.svelte';
 
   const s = $derived(studio.spec);
@@ -215,8 +216,11 @@
   <p class="note">
     {s.power === 'battery'
       ? `A bought battery holder goes in from behind. No cable on the wall.${s.led_kind === 'star' ? ' Take alkaline cells: rechargeable ones are too weak for the star. It gets dimmer as they empty.' : ''}`
-      : `A small USB-C socket board at the bottom; the button moves to the ${s.mode === 'corner' ? 'top' : 'side'}. ${s.led_kind === 'star' ? 'The star needs a second resistor, 47 Ω, or it would melt its holder.' : 'The LED needs a resistor.'}`}
+      : `A USB-C socket at the bottom; the button moves to the ${s.mode === 'corner' ? 'top' : 'side'}. ${s.led_kind === 'star' ? 'The star needs a second resistor, 47 Ω, or it would melt its holder.' : 'The LED needs a resistor.'}`}
   </p>
+  {#if s.power === 'usb_c'}
+    <div class="group" transition:slide={open}><Socket /></div>
+  {/if}
 </section>
 
 <section>

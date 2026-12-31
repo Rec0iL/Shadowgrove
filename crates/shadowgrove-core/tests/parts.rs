@@ -200,6 +200,77 @@ fn a_star_led_fits_every_lamp() {
     }
 }
 
+/// Built with the socket looking along +x, its front at 0, turned to where the lamp has it.
+fn usb_at(s: &Spec, lo: [f64; 3], hi: [f64; 3]) -> Solid {
+    let [front, bottom] = base::kit(s).usb.unwrap();
+    let size = Vec3::new(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+    Solid::cube(size, false).translate(Vec3::new(lo[0] + front, lo[1], lo[2] + bottom)).rotate(0.0, 0.0, -90.0)
+}
+
+fn usb_fits(mode: Mode, sides: u32) {
+    use UsbMount::{Board, Plate};
+    for (usb_mount, usb_width, usb_length, usb_height, usb_thickness) in [
+        (Board, 21.5, 12.5, 0.0, 0.0), (Board, 20.0, 14.0, 0.0, 0.0), (Board, 12.0, 8.0, 0.0, 0.0), (Board, 30.0, 25.0, 0.0, 0.0),
+        (Plate, 20.0, 0.0, 6.8, 1.5), (Plate, 16.0, 0.0, 4.0, 0.8), (Plate, 30.0, 0.0, 14.0, 3.0),
+    ] {
+        let what = format!("{mode:?} {sides} {usb_mount:?} {usb_width}");
+        let s = Spec { mode, sides, power: Power::UsbC, usb_mount, usb_width, usb_length, usb_height, usb_thickness, half: 1.0, cell: 0.6, led_height: 60.0, ..Default::default() }.sanitized().0;
+        let mut parts = base::build(&s, &half_dark());
+        let trays = parts.iter().take_while(|p| p.name.starts_with("Base")).count();
+        parts.extend(build_shade(&s, &half_dark()).0);
+        for p in &parts {
+            assert!(p.mesh.is_closed() && solid(p).decompose().len() == 1, "{what}: {}", p.name);
+        }
+        apart(&parts, &what);
+        let solids: Vec<Solid> = parts.iter().map(solid).collect();
+        let free = |bought: &Solid, by: Vec3, n: usize, why: &str| {
+            for (p, q) in parts.iter().zip(&solids).take(n) {
+                let v = bought.translate(by).intersection(q).volume();
+                assert!(v < 0.01, "{what}: {why} runs {v:.2} mm3 into {}", p.name);
+            }
+        };
+        let (half, all) = (s.usb_width / 2.0, parts.len());
+        let (bought, held, plug) = if usb_mount == Board {
+            let l = s.usb_length;
+            let board = usb_at(&s, [-l, -half, 0.01], [-0.01, half, 1.6]);
+            let socket = usb_at(&s, [-7.0, -4.5, 1.6], [1.0, 4.5, 4.8]);
+            // Solder joints under the board: the socket's legs, and a row of pins at its back.
+            let legs = usb_at(&s, [-6.5, -5.0, -1.2], [-0.5, 5.0, 0.1]);
+            let pins = usb_at(&s, [-l, -half, -1.2], [2.6 - l, half, 0.1]);
+            (board + socket + legs + pins, usb_at(&s, [-l, -half, -0.5], [0.0, half, 0.0]), 1.0)
+        } else {
+            let (h, t) = (s.usb_height, s.usb_thickness);
+            let plate = usb_at(&s, [-t, -half, 0.01], [-0.01, half, h]);
+            let mid = h / 2.0;
+            let socket = usb_at(&s, [-8.0, -4.5, mid - 1.7], [0.6, 4.5, mid + 1.7]);
+            let solder = usb_at(&s, [-4.0, -4.6, mid - 1.9], [-t, 4.6, mid + 1.9]);
+            let tab = usb_at(&s, [-13.0, -4.5, mid - 0.8], [-7.0, 4.5, mid + 0.8]);
+            // The plug pushes it inwards: the slot's walls have to be behind it.
+            (plate + socket + solder + tab, usb_at(&s, [-t - 0.7, -half, 0.0], [-0.5, half, h]), 0.3)
+        };
+        free(&bought, Vec3::new(0.0, 0.0, 0.0), all, "the socket");
+        let mid = s.usb_z() - s.usb_bench();
+        // The largest body a plug may have, 12.35 x 6.5 mm, its corners rounded.
+        for (y, z) in [(6.2, 2.25), (5.2, 3.25)] {
+            free(&usb_at(&s, [plug, -y, mid - z], [plug + 20.0, y, mid + z]), Vec3::new(0.0, 0.0, 0.0), all, "the plug");
+        }
+        let rests: f64 = solids[..trays].iter().map(|q| q.intersection(&held).volume()).sum();
+        assert!(rests > 3.0, "{what}: only {rests:.1} mm3 hold it");
+        // As the guide shows it: a board comes down behind its place, a plate right into it.
+        let back = if usb_mount == Board { 2.5 } else { 0.0 };
+        for (back, up) in [(back / 2.0, 0.0), (back, 0.0), (back, 1.0), (back, 3.0), (back, 6.0), (back, 12.0), (back, 25.0), (back, 50.0)] {
+            free(&bought, Vec3::new(0.0, back, up), trays, "on its way in the socket");
+        }
+        let has = |t: &str| export::assembly(&s, &[]).contains(t);
+        assert!(has("5.1 kOhm") && has(if usb_mount == Board { "between the two rails" } else { "into its slot" }), "{what}");
+    }
+}
+
+macro_rules! sockets {
+    ($($name:ident $mode:ident $sides:literal),*) => { $(#[test] fn $name() { usb_fits(Mode::$mode, $sides) })* };
+}
+sockets!(usb_wall_round Wall 0, usb_wall_3 Wall 3, usb_wall_4 Wall 4, usb_wall_5 Wall 5, usb_wall_8 Wall 8, usb_corner Corner 4, usb_ceiling_round Ceiling 0, usb_ceiling_4 Ceiling 4);
+
 #[test]
 fn the_cover_shows_what_the_lamp_hides() {
     let plain = solid(&base::build(&Spec::default().sanitized().0, &half_dark())[1]);

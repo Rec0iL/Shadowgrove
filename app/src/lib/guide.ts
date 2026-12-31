@@ -59,7 +59,7 @@ function script(id: string, k: Kit, s: Spec, angle: number): Scene {
     case 'power':
       return s.power === 'battery'
         ? { on: BASE, from: corner ? [-1, -0.7, -0.6] : [0.5, -0.9, -1], seconds: 3.5, moves: [[['battery'], corner ? [0.05, -46, 0, -46] : [0.05, 0, 0, -65], [0.9, 0, 0, 0]]] }
-        : { on: BASE, from: [0.5, -0.6, 1.1], seconds: 4, moves: [[['usb'], [0.05, 0, 14, 55], [0.6, 0, 14, 0], [0.95, 0, 0, 0]]] };
+        : { on: BASE, from: [0.5, -0.6, 1.1], seconds: 4, moves: [[['usb'], ...(s.usb_mount === 'plate' ? [[0.05, 0, 0, 55], [0.9, 0, 0, 0]] : [[0.05, 0, 2.5, 55], [0.65, 0, 2.5, 0], [0.95, 0, 0, 0]]) as Key[]]] };
     case 'seat':
       return { on: ['seat', 'led', 'legs'], from: view, seconds: 3, moves: [[['led', 'legs'], [0.05, 0, 0, 30], [0.9, 0, 0, 0]]] };
     case 'led':
@@ -467,7 +467,11 @@ export class Bench {
     }
     if (k.usb) {
       const [y, z] = [-k.usb[0], k.usb[1]];
-      this.put('usb', group(box([-8.5, y, z], [8.5, y + 16, z + 1.5], matt(0x2f6f4a)), box([-4.5, y - 0.8, z + 1.5], [4.5, y + 6.5, z + 4.8], steel)));
+      const [half, mid] = [s.usb_width / 2, z + s.usb_height / 2];
+      const board = matt(0x2f6f4a);
+      this.put('usb', s.usb_mount === 'plate'
+        ? group(box([-half, y, z], [half, y + s.usb_thickness, z + s.usb_height], black), box([-4.5, y - 0.5, mid - 1.6], [4.5, y + 8, mid + 1.6], steel), box([-4.5, y + 8, mid - 0.5], [4.5, y + 12.3, mid + 0.5], board))
+        : group(box([-half, y, z], [half, y + s.usb_length, z + 1.5], board), box([-4.5, y - 0.8, z + 1.5], [4.5, y + 6.5, z + 4.8], steel)));
     }
 
     const h = s.led_height;
@@ -580,7 +584,10 @@ export class Bench {
       return new THREE.Vector3(Math.cos(b.angle) * d - Math.sin(b.angle) * side, Math.sin(b.angle) * d + Math.cos(b.angle) * side, b.z);
     };
     const source = (i: number) => {
-      if (k.usb) return new THREE.Vector3(i ? -4 : 4, 16 - k.usb[0], k.usb[1] + 2);
+      if (k.usb) {
+        const [back, up] = s.usb_mount === 'plate' ? [11.5, s.usb_height / 2 + 1] : [s.usb_length - 1, 2];
+        return new THREE.Vector3(i ? -4 : 4, back - k.usb[0], k.usb[1] + up);
+      }
       const [x, y] = k.bay![0];
       if (s.mode !== 'corner') return new THREE.Vector3(i ? 24 : 27, y - 2, 15);
       return new THREE.Vector3(2 - x, y + (i ? 3 : 6), 15).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4);
@@ -614,11 +621,12 @@ export class Bench {
       [first, second] = [second, first];
       const y = second.y;
       if (k.usb) {
-        const from = source(0).y;
+        const { y: from, z: low } = source(0);
+        const high = Math.max(low, 17.5);
         ways = [
-          [at(8.5, from + 6, 17.5), at(8.5, -12, 17.5), at(8.5, 6, 17.5), at(8.5, y - 7, 17.5)],
+          [at(8.5, from + 6, high), at(8.5, -12, 17.5), at(8.5, 6, 17.5), at(8.5, y - 7, 17.5)],
           [at(3, y - 6, second.z + 5), at(8.5, y - 11, 22.5), at(8.5, 4, 22.5), at(8.5, -5, 22.5), at(5.5, -10.5, 21.5)],
-          [at(-6.5, -16, 20), at(-6.5, from + 6, 18)],
+          [at(-6.5, -16, 20), at(-6.5, from + 6, Math.max(low, 18))],
         ];
       } else {
         ways = [

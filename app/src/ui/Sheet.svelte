@@ -93,14 +93,25 @@
     <text x="142" y="58">+</text><text x="44" y="58">−</text><text x="86" y="58" text-anchor="middle">AA 1.5 V</text>
     {@render across(34, 86, 132, '50.5')}
     {@render down(180, 36, 36, 'Ø 14')}
+  {:else if id === 'usb' && s.usb_mount === 'plate'}
+    {const k = $derived(Math.min(104 / s.usb_width, 60 / s.usb_height))}
+    {const [w, h, t] = $derived([s.usb_width * k, s.usb_height * k, s.usb_thickness * k])}
+    <rect x="14" y={54 - h / 2} width={w} height={h} rx="2" />
+    <rect x={14 + w / 2 - 4.5 * k} y={54 - 1.6 * k} width={9 * k} height={3.2 * k} rx={1.6 * k} /><path d="M{14 + w / 2 - 3 * k} 54h{6 * k}" />
+    {#each [-1, 1] as way (way)}<circle cx={14 + w / 2 + way * (w / 2 - 2.1 * k)} cy="54" r={1.05 * k} />{/each}
+    <rect x="156" y={54 - h / 2} width={t} height={h} /><rect x={156 + t} y={54 - 1.6 * k} width="26" height={3.2 * k} /><path d="M{182 + t} 51h14v6h-14" />
+    {@render across(14, 98, w, mm(s.usb_width))}
+    {@render across(156, 98, t, mm(s.usb_thickness))}
+    {@render down(20 + w, 54 - h / 2, h, mm(s.usb_height))}
+    <text x="116" y="16" text-anchor="middle">pads: V +, G −</text>
   {:else if id === 'usb'}
-    <rect x="62" y="24" width="76" height="64" rx="3" /><rect x="82" y="60" width="36" height="34" rx="5" />
-    {#each [72, 128] as x (x)}<circle cx={x} cy="33" r="4" />{/each}
-    <text x="72" y="50" text-anchor="middle">−</text><text x="128" y="50" text-anchor="middle">+</text>
-    <rect class="thin" x="90" y="34" width="6" height="12" /><rect class="thin" x="104" y="34" width="6" height="12" />
-    <text x="146" y="62">17</text><path class="dim" d="M138 24h10M138 88h10M142 24v28M142 68v20" />
-    {@render across(62, 104, 76, '')}
-    <text x="146" y="108">19 at most</text>
+    {const k = $derived(Math.min(100 / s.usb_width, 64 / s.usb_length))}
+    {const [w, l] = $derived([s.usb_width * k, s.usb_length * k])}
+    <rect x={90 - w / 2} y={84 - l} width={w} height={l} rx="3" /><rect x={90 - 4.5 * k} y={84 - 6 * k} width={9 * k} height={7 * k} rx="4" />
+    {#each [-3, 3] as x (x)}<circle cx={90 + x * k} cy={84 - l + 1.4 * k} r={0.8 * k} />{/each}
+    <text x={90 - 3 * k} y={78 - l} text-anchor="middle">+</text><text x={90 + 3 * k} y={78 - l} text-anchor="middle">−</text>
+    {@render down(98 + w / 2, 84 - l, l, mm(s.usb_length))}
+    {@render across(90 - w / 2, 98, w, mm(s.usb_width))}
   {:else if id === 'resistor'}
     <path d="M14 56h54M152 56h54" /><path d="M68 56c0-20 14-18 22-14h40c8-4 22-6 22 14s-14 18-22 14H90c-8 4-22 6-22-14z" />
     <path class="thin" d="M84 42v28M98 42v28M112 42v28M136 41v30" />
