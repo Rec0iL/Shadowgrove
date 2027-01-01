@@ -165,7 +165,8 @@ async function sidebar(run, { mode, ...size }) {
     if (tab === 'Picture') {
       await at('a picture of my own', async () => {
         const { root } = await t.send('DOM.getDocument'), { nodeId } = await t.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.tab input[type=file]' });
-        await t.send('DOM.setFileInputFiles', { nodeId, files: [picture] }); await t.until('the picture', () => !!document.querySelector('.drop canvas'));
+        await t.send('DOM.setFileInputFiles', { nodeId, files: [picture] }); // The star is a little uneven: its switch comes once it is read. The preview is there before, with the last picture.
+        await t.until('the picture', () => !!ui.find('Make it perfectly even'));
       });
       await all();
     }
