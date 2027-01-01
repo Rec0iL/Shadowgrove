@@ -23,8 +23,8 @@ test('several pictures: no more than a lamp takes, each of them tamed', () => {
 
 test('what is no lamp is turned away', () => {
   for (const bad of ['', '{', 'null', '[]', '{"app":"other"}']) assert.throws(() => readProject(bad));
-  const image = { type: 'image', name: 'a' };
-  for (const s of [undefined, {}, { ...source, kind: 'x' }, { ...source, seed: -1 }, { ...image, url: 'https://example.com/a.png' }, { ...image, url: 'javascript:1' }, { type: 'text', text: 'a'.repeat(201), font: 'plain' }, { type: 'text', text: 'a', font: 'x' }]) {
+  const image = { type: 'image', name: 'a' }, own = { type: 'text', text: 'a', font: 'plain' };
+  for (const s of [undefined, {}, { ...source, kind: 'x' }, { ...source, seed: -1 }, { ...image, url: 'https://example.com/a.png' }, { ...image, url: 'javascript:1' }, { type: 'text', text: 'a'.repeat(201), font: 'plain' }, { type: 'text', text: 'a', font: 'x' }, { ...own, own: 'x' }, { ...own, own: { name: 'a', url: 'https://example.com/a.woff2' } }, { ...own, own: { name: 'a', url: 'data:text/html,a' } }]) {
     assert.throws(() => read({ source: s }));
     assert.throws(() => read({ others: [{ source: s }] }));
   }

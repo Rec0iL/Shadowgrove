@@ -1,10 +1,10 @@
 import { engine } from './engine';
 import { sayFile, t } from './i18n.svelte';
 import { outlines, sizes } from './live';
-import { compose, inkFrom, inkFromText, shrunk } from './picture';
+import { compose, familyOf, inkFrom, inkFromText, shrunk } from './picture';
 import { MOST_PICTURES, readProject, type Layer, type Project } from './project';
 import { store, type Kept } from './store';
-import { DEFAULTS, type Built, type Ink, type Mode, type PatternKind, type Placement, type Source, type Spec } from './types';
+import { DEFAULTS, type Built, type Ink, type Mode, type OwnFont, type PatternKind, type Placement, type Source, type Spec } from './types';
 
 const KEY = 'shadowgrove';
 const RINGS: PatternKind[] = ['skyline', 'forest', 'mountains'];
@@ -17,6 +17,14 @@ const plain = <T>(v: T): T => $state.snapshot(v) as T;
 
 const same = (a: Source, b: Source) => JSON.stringify(a) === JSON.stringify(b);
 const unreadable = (e: unknown) => (e instanceof DOMException ? new Error('This picture could not be read. Is the file damaged?') : e);
+
+const dataUrl = (file: Blob) =>
+  new Promise<string>((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result as string);
+    r.onerror = () => no(new Error('The file could not be read.'));
+    r.readAsDataURL(file);
+  });
 
 /** A state to come back to, and the saved lamp it belongs to. */
 interface Step {
@@ -197,13 +205,35 @@ class Studio {
     this.changed();
   }
 
+  /** The user's own fonts used since the page was opened. */
+  fonts = $state.raw<(OwnFont & { family: string })[]>([]);
+
+  private async ready(font: OwnFont) {
+    const family = await familyOf(font);
+    if (!this.fonts.some((f) => f.family === family)) this.fonts = [...this.fonts, { ...plain(font), family }];
+    return family;
+  }
+
+  /** Writes the text in a font of the user's. */
+  async useFont(file: Blob, name: string) {
+    try {
+      // shortcut: every step to undo holds the font, keep fonts apart from the project if larger ones are needed.
+      if (file.size > 4e6) throw new Error('This font is larger than 4 MB. Try a smaller one.');
+      const own = { name, url: await dataUrl(new Blob([file], { type: 'font/ttf' })) };
+      await this.ready(own);
+      if (this.source.type === 'text') await this.setSource({ ...plain(this.source), own } as Source);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
   /** The picture of a source. The last ones are kept: undoing and switching take no time then. */
   private async inkOf(source: Source): Promise<Ink> {
     const key = JSON.stringify(source);
     let ink = this.drawn.get(key);
     if (!ink) {
       if (source.type === 'pattern') ink = await engine.pattern({ kind: source.kind, seed: source.seed, detail: source.detail });
-      else if (source.type === 'text') ink = await inkFromText(source.text, source.font);
+      else if (source.type === 'text') ink = await inkFromText(source.text, source.font, source.own && (await this.ready(source.own)));
       else ink = await inkFrom(source.url, source.as_drawn);
     }
     this.drawn.delete(key);
@@ -309,13 +339,7 @@ class Studio {
         return;
       }
       if (!file.type.startsWith('image/')) throw new Error('Choose an SVG, PNG, JPG or WebP picture, or a saved project.');
-      const small = await shrunk(file);
-      const url = await new Promise<string>((ok, no) => {
-        const r = new FileReader();
-        r.onload = () => ok(r.result as string);
-        r.onerror = () => no(new Error('The file could not be read.'));
-        r.readAsDataURL(small);
-      });
+      const url = await dataUrl(await shrunk(file));
       const source: Source = { type: 'image', name: file.name, url };
       await (more ? this.add(source) : this.setSource(source));
     } catch (e) {
@@ -549,7 +573,7 @@ class Studio {
     this.toast = window.setTimeout(() => (this.message = ''), 3200);
   }
 
-  private fail(e: unknown) {
+  fail(e: unknown) {
     this.say(t(e instanceof Error ? e.message : String(e)));
   }
 }

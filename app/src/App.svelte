@@ -393,7 +393,7 @@
     <a class="pill small" href="https://ko-fi.com/rec0il" target="_blank" rel="noopener" title={t('Support Shadowgrove on Ko-fi')}><Icon name="cup" /><span>{t('Support on Ko-fi')}</span></a>
     <button class={['pill small', { fresh }]} title={t('What\'s new')} onclick={news}><Icon name="news" /><span>{t('What\'s new')}</span></button>
     <button class="pill small" title={t('Something wrong?')} onclick={() => (open = 'trouble')}><Icon name="ladybug" /><span>{t('Something wrong?')}</span></button>
-    {#if LEGAL}<button class="pill" lang="de" onclick={() => (open = 'imprint')}>Impressum</button>{/if}
+    {#if LEGAL}<button class="pill" lang="de" onclick={() => (open = 'imprint')}>Impressum &amp; Datenschutz</button>{/if}
   </div>
 
   {#if building && studio.base && studio.shade}
@@ -727,6 +727,33 @@
     background: var(--panel);
     font-size: 20px;
     font-weight: 620;
+  }
+  /* Narrow windows: the row at the bottom and the views stay clear of the sidebar. */
+  @media (min-width: 820px) and (max-width: 1279px) {
+    .foot {
+      max-width: calc(100% - 414px);
+    }
+    .pill.main {
+      white-space: nowrap;
+    }
+    .pill.small span {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+  }
+  @media (min-width: 820px) and (max-width: 1059px) {
+    .foot,
+    .pill {
+      gap: 6px;
+    }
+    .pill {
+      padding: 0 9px 0 8px;
+    }
+    nav {
+      left: 400px;
+      width: 210px;
+      translate: none;
+    }
   }
   @media (max-width: 819px) {
     aside {

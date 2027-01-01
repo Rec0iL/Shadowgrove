@@ -87,7 +87,7 @@ test('sentences, names in lists and numbers are found', () => {
 });
 
 test('no English text in the page goes past the translations', () => {
-  const plain = /^(Shadowgrove|Impressum|LED|3MF|STL|AAA?|A?A?A? ?1\.5 V|[23] × AAA?|Ag|USB-C|6R8|mm|cm|g|[^A-Za-z]*)$/, left: string[] = [];
+  const plain = /^(Shadowgrove|Impressum &amp; Datenschutz|Impressum|LED|3MF|STL|AAA?|A?A?A? ?1\.5 V|[23] × AAA?|Ag|USB-C|6R8|mm|cm|g|[^A-Za-z]*)$/, left: string[] = [];
   for (const f of files.filter((f) => f.endsWith('.svelte') && !f.includes('Imprint'))) {
     const page = fs.readFileSync(new URL(f, src), 'utf8').replace(/<(script|style)[^]*?<\/\1>|<!--[^]*?-->/g, '');
     for (const m of page.matchAll(/\s(?:label|hint|title|aria-label|alt)="([^"{]*)"|\blabel: '([^']*)'/g)) left.push(m[1] ?? m[2]);

@@ -54,6 +54,17 @@
   const FONT_NAMES: Record<Font, string> = $derived({ plain: t('Simple'), round: t('Round'), script: t('Handwritten'), serif: t('Elegant'), stencil: t('Stencil') });
   const lowest = $derived(studio.below === 0);
 
+  let fontInput = $state<HTMLInputElement>();
+  let installed = $state.raw<Awaited<ReturnType<typeof queryLocalFonts>>>([]);
+  /** The browser asks the user first. Every family once, in its plain style if it has one. */
+  async function askInstalled() {
+    const found = await queryLocalFonts().catch(() => []);
+    const one = new Map<string, (typeof found)[number]>();
+    for (const f of found) if (!one.has(f.family) || /^(regular|book|normal|roman)$/i.test(f.style)) one.set(f.family, f);
+    installed = [...one.values()].sort((a, b) => a.family.localeCompare(b.family));
+    if (!installed.length) studio.fail(new Error('The browser does not show its fonts to this page. Choose a font file instead.'));
+  }
+
   /** Locked, the two switch together and stay to each other as they are. */
   function tone(what: 'invert' | 'surround') {
     const p = s.placement;
@@ -122,12 +133,44 @@
     <fieldset class="fonts">
       <legend class="sr">{t('Font')}</legend>
       {#each FONTS as font (font)}
-        <label class={{ on: src.font === font }} title={FONT_NAMES[font]}>
-          <input class="sr" type="radio" name="font" checked={src.font === font} aria-label={FONT_NAMES[font]} onchange={() => studio.setSource({ ...src, font })} />
+        <label class={{ on: !src.own && src.font === font }} title={FONT_NAMES[font]}>
+          <input class="sr" type="radio" name="font" checked={!src.own && src.font === font} aria-label={FONT_NAMES[font]} onchange={() => studio.setSource({ type: 'text', text: src.text, font })} />
           <span style:font={letters(font, 21)}>Ag</span>
         </label>
       {/each}
+      {#each studio.fonts as { family, name, url } (family)}
+        <label class={{ on: src.own?.url === url }} title={name}>
+          <input class="sr" type="radio" name="font" checked={src.own?.url === url} aria-label={name} onchange={() => studio.setSource({ ...src, own: { name, url } })} />
+          <span style:font={letters('plain', 21, family)}>Ag</span>
+        </label>
+      {/each}
     </fieldset>
+    <button class="button" onclick={() => fontInput?.click()}><Icon name="plus" size={18} /> {t('Your own font file')}</button>
+    <input
+      bind:this={fontInput}
+      type="file"
+      accept=".ttf,.otf,.woff,.woff2"
+      hidden
+      onchange={(e) => {
+        const file = e.currentTarget.files?.[0];
+        if (file) void studio.useFont(file, file.name.replace(/\.\w+$/, ''));
+        e.currentTarget.value = '';
+      }}
+    />
+    {#if installed.length}
+      <select
+        aria-label={t('Fonts on this computer')}
+        onchange={async (e) => {
+          const f = installed[+e.currentTarget.value];
+          if (f) await studio.useFont(await f.blob(), f.family);
+        }}
+      >
+        <option value="">{t('Fonts on this computer')}</option>
+        {#each installed as f, i (f.family)}<option value={i}>{f.family}</option>{/each}
+      </select>
+    {:else if 'queryLocalFonts' in window}
+      <button class="button" onclick={askInstalled}><Icon name="letters" size={18} /> {t('Fonts on this computer')}</button>
+    {/if}
   </div>
 {:else}
   <button class="button" onclick={() => studio.setSource({ type: 'text', text: t('Hello'), font: 'plain' })}><Icon name="letters" /> {t('Write a name or a text')}</button>
@@ -373,6 +416,16 @@
     resize: vertical;
     font: inherit;
     font-size: 16px;
+    color: var(--text);
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  select {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    font: inherit;
     color: var(--text);
     background: var(--raised);
     border: 1px solid var(--line);

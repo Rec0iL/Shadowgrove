@@ -92,7 +92,13 @@ export interface Pattern {
 export const FONTS = ['plain', 'round', 'script', 'serif', 'stencil'] as const;
 export type Font = (typeof FONTS)[number];
 
-export type Source = ({ type: 'pattern' } & Pattern) | { type: 'image'; name: string; url: string; as_drawn?: boolean } | { type: 'text'; text: string; font: Font };
+/** A font file of the user's. It goes along in the project, so the text can still be changed elsewhere. */
+export interface OwnFont {
+  name: string;
+  url: string;
+}
+
+export type Source = ({ type: 'pattern' } & Pattern) | { type: 'image'; name: string; url: string; as_drawn?: boolean } | { type: 'text'; text: string; font: Font; own?: OwnFont };
 
 export interface PartHead {
   name: string;

@@ -480,7 +480,6 @@
  "Several pictures on one lamp": "Mehrere Bilder auf einer Lampe",
  "Add a logo, a name or a second picture. Move, size and turn each one on its own. One of them can sit on the lamp's cover.": "Füge ein Logo, einen Namen oder ein zweites Bild dazu. Jedes lässt sich einzeln verschieben, vergrößern und drehen. Eins davon kann auf dem Deckel der Lampe sitzen.",
  "Names and texts": "Namen und Texte",
- "Type something, pick one of five fonts, and it becomes the shadow.": "Tipp etwas ein, such dir eine von fünf Schriften aus, und es wird zum Schatten.",
  "Keep as many lamps as you like in your browser and come back to them later.": "Heb so viele Lampen im Browser auf, wie du magst, und mach später daran weiter.",
  "Your own wall": "Deine eigene Wand",
  "Take a photo of your wall and see the shadow on it at its real size.": "Mach ein Foto von deiner Wand und sieh den Schatten darauf in echter Größe.",
@@ -588,5 +587,11 @@
  "Light where either of them is light: for light pictures on a dark wall.": "Hell, wo eins von beiden hell ist: für helle Bilder auf dunkler Wand.",
  "Dark where only one of them is dark. Where both are, light comes through.": "Dunkel, wo nur eins von beiden dunkel ist. Wo es beide sind, kommt Licht durch.",
  "Move {0} up or down with the arrow keys": "{0} mit den Pfeiltasten nach oben oder unten schieben",
- "Drag to change the order": "Ziehen, um die Reihenfolge zu ändern"
+ "Drag to change the order": "Ziehen, um die Reihenfolge zu ändern",
+ "Your own font file": "Eigene Schriftdatei",
+ "Fonts on this computer": "Schriften auf diesem Computer",
+ "This font could not be read. Is it a TTF, OTF or WOFF file?": "Diese Schrift konnte nicht gelesen werden. Ist es eine TTF-, OTF- oder WOFF-Datei?",
+ "This font is larger than 4 MB. Try a smaller one.": "Diese Schrift ist größer als 4 MB. Nimm eine kleinere.",
+ "The browser does not show its fonts to this page. Choose a font file instead.": "Der Browser zeigt dieser Seite seine Schriften nicht. Wähle stattdessen eine Schriftdatei.",
+ "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "Tippe etwas, wähle eine von fünf Schriften oder nimm deine eigene, und es wird zum Schatten."
 }

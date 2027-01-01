@@ -300,7 +300,18 @@ async function together(run, size) {
     await t.drag(...p, 60, 20); if ((await t.ask(() => document.querySelector('dialog g.lamp').getAttribute('transform'))) === was) return 'the lamp cannot be placed on it';
     await press(t, 'Show it'); await wait(300); await press(t, 'See it on your own wall'); await t.until('the photo again', () => !!document.querySelector('dialog image')); await press(t, 'Back to the plain wall'); await wait(200);
   });
-  await t.close(); return 9;
+  await at('a font of your own, and a file that is none', async () => {
+    await press(t, 'Step: Picture'); await press(t, 'Add text');
+    await t.until('a text', () => !!document.querySelector('.text input[type=file]')); await ready(t); await wait(700);
+    const face = () => t.ask(() => [...document.querySelectorAll('.pick canvas')].map((c) => c.toDataURL()).join()), was = await face(), none = path.join(tmp, 'none.ttf'); fs.writeFileSync(none, 'no font');
+    await give(t, '.text input[type=file]', none); await t.until('the message', () => document.body.innerText.includes('This font could not be read'));
+    if ((await face()) !== was || (await kept()).source.own) return 'a broken font changes the text';
+    await give(t, '.text input[type=file]', path.join(app, 'node_modules/@fontsource/pacifico/files/pacifico-latin-400-normal.woff2'));
+    for (let i = 0, p; !(p = await kept()).source.own || (await face()) === was; ) { if (i++ > 200) return `the text looks as before (${p.source.own?.name})`; await wait(100); }
+    const on = await t.ask(() => [...document.querySelectorAll('.fonts .on')].map((e) => e.title).join()); if (on !== 'pacifico-latin-400-normal') return `chosen is ${on}`;
+    await t.send('Page.reload'); await wait(1500); await t.ask(helpers); await ready(t); await t.until('the font after a reload', () => document.querySelector('.fonts .on')?.title === 'pacifico-latin-400-normal');
+  });
+  await t.close(); return 10;
 }
 
 /** As on the internet: it still opens when there is none, and says so when there is something newer. */
@@ -349,7 +360,8 @@ async function languages(run, size) {
       const [b, rows] = [box?.getBoundingClientRect(), [...range.getClientRects()].filter((r) => r.width > 1)];
       if (!b || getComputedStyle(e).clipPath !== 'none') continue;
       if (rows.some((r) => r.right > b.right + 1 || r.left < b.left - 1 || r.right > innerWidth + 1)) out.add(`"${n.data.trim()}" runs out of its place`);
-      if (e.closest('aside > fieldset, nav, .foot') && new Set(rows.map((r) => Math.round(r.top))).size > 1) out.add(`"${n.data.trim()}" takes two lines`);
+      // The button for the Impressum and the privacy notice has room for two.
+      if (e.closest('aside > fieldset, nav, .foot') && e.lang !== 'de' && new Set(rows.map((r) => Math.round(r.top))).size > 1) out.add(`"${n.data.trim()}" takes two lines`);
     }
     const [nav, tools] = ['nav', '.corner'].map((s) => document.querySelector(s).getBoundingClientRect());
     if (nav.right > tools.left) out.add('the views lie under the buttons beside them');

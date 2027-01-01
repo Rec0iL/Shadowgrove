@@ -480,7 +480,6 @@
  "Several pictures on one lamp": "Várias imagens em uma luminária",
  "Add a logo, a name or a second picture. Move, size and turn each one on its own. One of them can sit on the lamp's cover.": "Adicione um logo, um nome ou uma segunda imagem. Mova, gire e mude o tamanho de cada uma separadamente. Uma delas pode ficar na tampa da luminária.",
  "Names and texts": "Nomes e textos",
- "Type something, pick one of five fonts, and it becomes the shadow.": "Escreva algo, escolha uma das cinco fontes e o texto vira a sombra.",
  "Keep as many lamps as you like in your browser and come back to them later.": "Guarde quantas luminárias quiser no seu navegador e volte a elas mais tarde.",
  "Your own wall": "Sua própria parede",
  "Take a photo of your wall and see the shadow on it at its real size.": "Tire uma foto da sua parede e veja nela a sombra em tamanho real.",
@@ -588,5 +587,11 @@
  "Light where either of them is light: for light pictures on a dark wall.": "Claro onde uma das duas é clara: para imagens claras numa parede escura.",
  "Dark where only one of them is dark. Where both are, light comes through.": "Escuro onde só uma das duas é escura. Onde as duas são, a luz passa.",
  "Move {0} up or down with the arrow keys": "Mover {0} para cima ou para baixo com as setas",
- "Drag to change the order": "Arraste para mudar a ordem"
+ "Drag to change the order": "Arraste para mudar a ordem",
+ "Your own font file": "Seu próprio arquivo de fonte",
+ "Fonts on this computer": "Fontes deste computador",
+ "This font could not be read. Is it a TTF, OTF or WOFF file?": "Não foi possível ler esta fonte. É um arquivo TTF, OTF ou WOFF?",
+ "This font is larger than 4 MB. Try a smaller one.": "Esta fonte tem mais de 4 MB. Tente uma menor.",
+ "The browser does not show its fonts to this page. Choose a font file instead.": "O navegador não mostra suas fontes a esta página. Escolha um arquivo de fonte.",
+ "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "Digite algo, escolha uma das cinco fontes ou use a sua, e isso vira a sombra."
 }

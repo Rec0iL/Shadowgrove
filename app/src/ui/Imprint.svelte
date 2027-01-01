@@ -12,7 +12,7 @@
   const reveal = () => (mail = new TextDecoder().decode(Uint8Array.from(atob(LEGAL!.email), (c) => c.charCodeAt(0))));
 </script>
 
-<Dialog title="Impressum" lang="de" label="Schließen" {onclose}>
+<Dialog title="Impressum & Datenschutz" lang="de" label="Schließen" {onclose}>
     {#if LEGAL}
       <h3>Angaben gemäß § 5 DDG</h3>
       <p>{LEGAL.name}<br />{LEGAL.street}<br />{LEGAL.city}</p>
@@ -25,9 +25,29 @@
     <p>Shadowgrove ist ein Hobbyprojekt. Die Inhalte sind mit Sorgfalt erstellt, für Richtigkeit und Vollständigkeit gibt es keine Gewähr. Auf verlinkte Seiten Dritter besteht kein Einfluss, für deren Inhalte sind die jeweiligen Betreiber verantwortlich. Bei Hinweisen auf Rechtsverstöße werden betroffene Inhalte oder Links umgehend entfernt.</p>
     <h3>Urheberrecht und Lizenz</h3>
     <p>Der Quellcode steht wahlweise unter der MIT- oder der Apache-2.0-Lizenz: <a href="https://github.com/Rec0iL/Shadowgrove" target="_blank" rel="noopener">github.com/Rec0iL/Shadowgrove</a>.</p>
+
+    <h2>Datenschutz</h2>
+    <h3>Kurz gesagt</h3>
+    <p>Keine Cookies, keine Werbung, keine Auswertung deines Besuchs. Bilder, Schriften, Fotos und Lampen bleiben auf deinem Gerät.</p>
+    <h3>Verantwortlich</h3>
+    <p>Name und Kontakt stehen oben im Impressum.</p>
+    <h3>Aufruf der Seite</h3>
+    <p>Die Seite liegt bei GitHub Pages, einem Dienst von GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA. Beim Aufruf, und wenn die Seite nach einer neuen Version sieht, erfährt GitHub technisch bedingt deine IP-Adresse. Laut GitHub wird sie <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection" target="_blank" rel="noopener">aus Sicherheitsgründen protokolliert und gespeichert</a>. Ich habe keinen Zugriff auf diese Protokolle; wie lange sie aufbewahrt werden, bestimmt GitHub.</p>
+    <p>Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO, das berechtigte Interesse daran, die Seite sicher und zuverlässig bereitzustellen. Dabei können Daten in die USA gelangen. GitHub ist nach eigenen Angaben unter dem EU-U.S. Data Privacy Framework zertifiziert. Mehr dazu in der <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">Datenschutzerklärung von GitHub</a>.</p>
+    <h3>Was in deinem Browser bleibt</h3>
+    <p>Damit deine Arbeit nicht verloren geht und die Seite ohne Internet läuft, speichert sie in deinem Browser: deine Lampen mit ihren Bildern und Schriften, ein Foto deiner Wand, wenn du eins nimmst, Sprache und Einstellungen sowie eine Kopie der Seite selbst. Nichts davon wird übertragen. Das Speichern ist für die Funktionen nötig, die du nutzt (§ 25 Abs. 2 Nr. 2 TDDDG), deshalb gibt es kein Cookie-Banner. Löschen kannst du alles in den Einstellungen deines Browsers bei den Websitedaten.</p>
+    <h3>Links und E-Mails</h3>
+    <p>Ko-fi und GitHub sind nur verlinkt. Erst wenn du einen Link anklickst, erfahren diese Anbieter von deinem Besuch, dann gelten deren Datenschutzregeln. Was du in das Formular für Fehler auf GitHub schreibst, ist öffentlich. Schreibst du mir eine E-Mail, verwende ich deine Angaben nur, um dir zu antworten (Art. 6 Abs. 1 lit. f DSGVO), und lösche sie, sobald sie nicht mehr gebraucht werden.</p>
+    <h3>Deine Rechte</h3>
+    <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit (Art. 15 bis 20 DSGVO). Einer Verarbeitung aufgrund berechtigter Interessen kannst du widersprechen (Art. 21 DSGVO). Außerdem kannst du dich bei einer Datenschutz-Aufsichtsbehörde beschweren.</p>
+    <p>Stand: 1. Januar 2027</p>
 </Dialog>
 
 <style>
+  h2 {
+    margin-top: 26px;
+    font-size: 20px;
+  }
   h3 {
     margin-top: 10px;
     font-size: 15px;

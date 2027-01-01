@@ -62,7 +62,7 @@ export function readProject(text: string): Project {
   const readable = (s: Source | undefined) =>
     (s?.type === 'image' && typeof s.name === 'string' && typeof s.url === 'string' && s.url.startsWith('data:image/')) ||
     (s?.type === 'pattern' && PATTERNS.includes(s.kind) && Number.isInteger(s.seed) && s.seed >= 0 && typeof s.detail === 'number') ||
-    (s?.type === 'text' && typeof s.text === 'string' && !!s.text.trim() && s.text.length <= MOST_LETTERS && FONTS.includes(s.font));
+    (s?.type === 'text' && typeof s.text === 'string' && !!s.text.trim() && s.text.length <= MOST_LETTERS && FONTS.includes(s.font) && (s.own === undefined || (typeof s.own?.name === 'string' && typeof s.own.url === 'string' && s.own.url.startsWith('data:font/'))));
   const more: Layer[] = Array.isArray(p.others) ? p.others.slice(0, MOST_PICTURES - 1) : [];
   if (!readable(p.source) || !more.every((l) => readable(l?.source))) throw new Error('The project has no picture this version can read.');
   const spec = merge(DEFAULTS, p.spec);

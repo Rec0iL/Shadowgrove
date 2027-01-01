@@ -480,7 +480,6 @@
  "Several pictures on one lamp": "Varias imágenes en una lámpara",
  "Add a logo, a name or a second picture. Move, size and turn each one on its own. One of them can sit on the lamp's cover.": "Añade un logo, un nombre o una segunda imagen. Mueve, gira y cambia el tamaño de cada una por separado. Una de ellas puede ir en la tapa de la lámpara.",
  "Names and texts": "Nombres y textos",
- "Type something, pick one of five fonts, and it becomes the shadow.": "Escribe algo, elige uno de los cinco tipos de letra y se convierte en la sombra.",
  "Keep as many lamps as you like in your browser and come back to them later.": "Guarda en tu navegador todas las lámparas que quieras y vuelve a ellas más tarde.",
  "Your own wall": "Tu propia pared",
  "Take a photo of your wall and see the shadow on it at its real size.": "Haz una foto de tu pared y mira en ella la sombra a tamaño real.",
@@ -588,5 +587,11 @@
  "Light where either of them is light: for light pictures on a dark wall.": "Claro donde alguna de las dos es clara: para imágenes claras en una pared oscura.",
  "Dark where only one of them is dark. Where both are, light comes through.": "Oscuro donde solo una de las dos es oscura. Donde lo son ambas, pasa la luz.",
  "Move {0} up or down with the arrow keys": "Mover {0} arriba o abajo con las flechas",
- "Drag to change the order": "Arrastra para cambiar el orden"
+ "Drag to change the order": "Arrastra para cambiar el orden",
+ "Your own font file": "Tu propio archivo de fuente",
+ "Fonts on this computer": "Fuentes de este ordenador",
+ "This font could not be read. Is it a TTF, OTF or WOFF file?": "No se pudo leer esta fuente. ¿Es un archivo TTF, OTF o WOFF?",
+ "This font is larger than 4 MB. Try a smaller one.": "Esta fuente ocupa más de 4 MB. Prueba con una más pequeña.",
+ "The browser does not show its fonts to this page. Choose a font file instead.": "El navegador no muestra sus fuentes a esta página. Elige un archivo de fuente.",
+ "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "Escribe algo, elige una de cinco fuentes o usa la tuya, y se convierte en la sombra."
 }

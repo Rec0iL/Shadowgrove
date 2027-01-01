@@ -133,7 +133,7 @@ test('every combination of settings gives what it says', () => {
       if (d === null) return null;
       if (no === 0) [all, free] = d === 'out' ? [l.placement.surround, l.placement.surround] : [d, false];
       else if (d !== 'out') {
-        all = { covers: d, lights: all && d, either: free ? d : all !== d, cuts: all && !d, adds: free ? d : all || d }[l.placement.joins];
+        all = { covers: d, lights: all && d, either: all !== d, cuts: all && !d, adds: free ? d : all || d }[l.placement.joins];
         free = false;
       }
     }

@@ -496,7 +496,6 @@
  "Several pictures on one lamp": "Kilka obrazków na jednej lampie",
  "Add a logo, a name or a second picture. Move, size and turn each one on its own. One of them can sit on the lamp's cover.": "Dodaj logo, imię albo drugi obrazek. Każdy możesz osobno przesuwać, obracać, powiększać i zmniejszać. Jeden z nich może trafić na pokrywę lampy.",
  "Names and texts": "Imiona i napisy",
- "Type something, pick one of five fonts, and it becomes the shadow.": "Wpisz coś, wybierz jeden z pięciu krojów pisma, a napis stanie się cieniem.",
  "Keep as many lamps as you like in your browser and come back to them later.": "Zachowaj w przeglądarce tyle lamp, ile chcesz, i wracaj do nich później.",
  "Your own wall": "Twoja własna ściana",
  "Take a photo of your wall and see the shadow on it at its real size.": "Zrób zdjęcie swojej ściany i zobacz na nim cień w rzeczywistej wielkości.",
@@ -604,5 +603,11 @@
  "Light where either of them is light: for light pictures on a dark wall.": "Jasno tam, gdzie jasny jest którykolwiek z nich: dla jasnych obrazków na ciemnej ścianie.",
  "Dark where only one of them is dark. Where both are, light comes through.": "Ciemno tam, gdzie ciemny jest tylko jeden z nich. Gdzie ciemne są oba, przechodzi światło.",
  "Move {0} up or down with the arrow keys": "Przesuń {0} w górę lub w dół klawiszami strzałek",
- "Drag to change the order": "Przeciągnij, aby zmienić kolejność"
+ "Drag to change the order": "Przeciągnij, aby zmienić kolejność",
+ "Your own font file": "Własny plik czcionki",
+ "Fonts on this computer": "Czcionki na tym komputerze",
+ "This font could not be read. Is it a TTF, OTF or WOFF file?": "Nie udało się odczytać tej czcionki. Czy to plik TTF, OTF lub WOFF?",
+ "This font is larger than 4 MB. Try a smaller one.": "Ta czcionka ma ponad 4 MB. Spróbuj mniejszej.",
+ "The browser does not show its fonts to this page. Choose a font file instead.": "Przeglądarka nie pokazuje tej stronie swoich czcionek. Wybierz zamiast tego plik czcionki.",
+ "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "Wpisz coś, wybierz jedną z pięciu czcionek lub użyj własnej, a stanie się to cieniem."
 }

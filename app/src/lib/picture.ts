@@ -1,4 +1,4 @@
-import type { Font, Ink, Placement } from './types';
+import type { Font, Ink, OwnFont, Placement } from './types';
 
 const MOST = 1200;
 
@@ -59,22 +59,39 @@ const LETTERS: Record<Font, string> = {
   stencil: "400 1px 'Saira Stencil One'",
 };
 /** As CSS wants it, `px` high. What a font lacks, like Japanese, comes from the computer's own. */
-export const letters = (font: Font, px: number) => `${LETTERS[font].replace('1px', `${px}px`)}, system-ui, sans-serif`;
+export const letters = (font: Font, px: number, family = '') => `${family ? `${px}px '${family}'` : LETTERS[font].replace('1px', `${px}px`)}, system-ui, sans-serif`;
+
+const families = new Map<string, Promise<string>>();
+/** Makes a font of the user's ready and says which family it is. */
+export function familyOf({ url }: OwnFont): Promise<string> {
+  let family = families.get(url);
+  if (!family) {
+    const name = `own-${families.size}`;
+    // As bytes: a project file from elsewhere must not get to name an address to load from.
+    const load = async () => {
+      const face = new FontFace(name, await (await fetch(url)).arrayBuffer());
+      document.fonts.add(await face.load());
+      return name;
+    };
+    families.set(url, (family = load().catch(() => Promise.reject(new Error('This font could not be read. Is it a TTF, OTF or WOFF file?')))));
+  }
+  return family;
+}
 
 /** A text, its lines one below the other. */
-export async function inkFromText(text: string, font: Font): Promise<Ink> {
+export async function inkFromText(text: string, font: Font, family = ''): Promise<Ink> {
   const lines = text.trim().split('\n').map((l) => l.trim());
-  await document.fonts.load(letters(font, 100), text);
+  await document.fonts.load(letters(font, 100, family), text);
   const canvas = new OffscreenCanvas(1, 1);
   let c = canvas.getContext('2d')!;
-  c.font = letters(font, 100);
+  c.font = letters(font, 100, family);
   const wide = Math.max(...lines.map((l) => c.measureText(l).width), 1) / 100;
   const LINE = 1.25;
   const em = Math.min(300, MOST / (wide + 1), MOST / (lines.length * LINE + 1));
   // Room on all sides: a script's letters reach past their own width.
   [canvas.width, canvas.height] = [Math.ceil((wide + 1) * em), Math.ceil((lines.length * LINE + 1) * em)];
   c = canvas.getContext('2d', { willReadFrequently: true })!;
-  c.font = letters(font, em);
+  c.font = letters(font, em, family);
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   lines.forEach((l, i) => c.fillText(l, canvas.width / 2, (i + 0.5) * LINE * em + em / 2));
@@ -376,7 +393,8 @@ export function compose(layers: { ink: Ink; placement: Placement }[], g: Ground,
         if (free) bare[i] = rest;
         if (p.joins === 'covers') out[i] += (d - out[i]) * own;
         else if (p.joins === 'lights') out[i] = Math.min(out[i], 255 - (255 - d) * own);
-        else if (p.joins === 'either') out[i] = Math.abs(out[i] - free - d * own) + rest;
+        // Darkness around counts here: otherwise letters turn over where the picture behind them ends.
+        else if (p.joins === 'either') out[i] = Math.abs(out[i] - d * own);
         else if (p.joins === 'cuts') out[i] = Math.min(out[i], 255 - d * own);
         else out[i] = Math.max(out[i] - free, d * own) + rest;
       }
