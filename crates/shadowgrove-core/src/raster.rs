@@ -1,5 +1,6 @@
 //! Fields on a grid of nodes: 0 is light, 1 is material, 0.5 is the outline.
 
+use crate::symmetry::{Bar, Symmetry};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
@@ -15,6 +16,42 @@ pub struct Field {
 }
 
 const NONE: u32 = u32::MAX;
+/// A bar may be this much longer than the shortest one if it then stands on an axis: any other
+/// one needs a twin in the mirror. In a star's 60 degree tip it is twice as long.
+const NEARLY: f64 = 2.5;
+
+/// The best of the places where two pieces are nearly closest: on an axis of the picture, else in
+/// the middle of the narrows rather than at one end. `joins`: whether a bar reaches both pieces.
+fn choose(mut all: Vec<(f64, Bar)>, least: f64, sym: &Symmetry, joins: impl Fn(Bar) -> bool) -> Bar {
+    // The steps of a slanted edge lead the shortest bars a little past the axis.
+    let on_axis = all.iter().filter(|(d, _)| *d <= least * NEARLY + 1.0);
+    let on_axis = on_axis.filter_map(|&(d, b)| Some((d, sym.centred(b, d / 2.0 + 2.0).filter(|&b| joins(b))?)));
+    // Bars about as long: the one nearest the middle of a side.
+    let long = |d: f64| ((d - least) / (least * 0.1 + 1.5)).floor();
+    if let Some(b) = on_axis.min_by(|a, b| long(a.0).total_cmp(&long(b.0)).then(sym.off_middle(a.1).total_cmp(&sym.off_middle(b.1)))) {
+        return b.1;
+    }
+    all.retain(|(d, _)| *d <= least * 1.05 + 1.0);
+    let mid = |b: &Bar| [(b[0][0] + b[1][0]) / 2.0, (b[0][1] + b[1][1]) / 2.0];
+    let apart = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    // The narrows go on from the shortest bar as long as the next one is beside it.
+    let first = (0..all.len()).min_by(|&a, &b| all[a].0.total_cmp(&all[b].0)).unwrap_or(0);
+    all.swap(0, first);
+    let (mut done, mut n) = (0, 1);
+    while done < n {
+        let at = mid(&all[done].1);
+        for i in n..all.len() {
+            if apart(at, mid(&all[i].1)) < 3.0 {
+                all.swap(i, n);
+                n += 1;
+            }
+        }
+        done += 1;
+    }
+    let sum = all[..n].iter().map(|a| mid(&a.1)).fold([0.0; 2], |s, m| [s[0] + m[0], s[1] + m[1]]);
+    let middle = sum.map(|v| v / n as f64);
+    all[..n].iter().map(|a| a.1).min_by(|a, b| apart(mid(a), middle).total_cmp(&apart(mid(b), middle))).unwrap_or(all[0].1)
+}
 
 /// One bit per node: what takes a distance per node elsewhere takes a few shifts per 64 here.
 #[derive(Clone)]
@@ -231,6 +268,15 @@ impl Field {
         self.v[i] > 0.5
     }
 
+    /// Left and right swapped.
+    pub(crate) fn mirrored(&self) -> Field {
+        Field { v: self.v.chunks_exact(self.w).flat_map(|row| row.iter().rev()).copied().collect(), ..*self }
+    }
+
+    pub(crate) fn is_like(&self, o: &Field) -> bool {
+        self.w == o.w && self.v.len() == o.v.len() && self.v.iter().zip(&o.v).all(|(a, b)| (a - b).abs() < 1e-3)
+    }
+
     pub(crate) fn bits(&self) -> Bits {
         Bits::new(self.w, self.h, |x, y| self.v[y * self.w + x] > 0.5)
     }
@@ -434,9 +480,10 @@ impl Field {
         all
     }
 
-    /// Ties loose bits to what `anchored` holds (node index), by the shortest bars. Bits smaller
-    /// than `crumb` mm² are taken away instead.
-    pub fn tie(&mut self, anchored: impl Fn(usize) -> bool, crumb: f64, width: Option<f64>) -> Ties {
+    /// Ties loose bits to what `anchored` holds (node index), by short bars that share the picture's
+    /// symmetry. Bits smaller than `crumb` mm² are taken away instead. `bars`: how wide, nodes per
+    /// side of the lamp, and whether bars may run along the edge between two.
+    pub fn tie(&mut self, anchored: impl Fn(usize) -> bool, crumb: f64, bars: Option<(f64, usize, bool)>) -> Ties {
         let mut ties = Ties::default();
         let mut runs = self.bits().runs(false, self.wraps);
         let (mut of, n) = runs.pieces();
@@ -459,7 +506,7 @@ impl Field {
             }
         }
         ties.islands = (1..=n).filter(|&l| !root[l] && !crumbs[l]).count();
-        let Some(width) = width.filter(|_| ties.islands > 0 && root.contains(&true)) else {
+        let Some((width, side, upright)) = bars.filter(|_| ties.islands > 0 && root.contains(&true)) else {
             ties.loose = ties.islands;
             return ties;
         };
@@ -467,51 +514,112 @@ impl Field {
         // Where the areas nearest to two pieces meet, the way between them is short: the best
         // meeting point per pair makes the edges of a shortest tree over all pieces.
         let label = self.labels(&runs, &of);
-        let from = self.nearest(|i| label[i] != 0).1;
-        let near: Vec<u32> = from.iter().map(|&i| label[i as usize]).collect();
-        let mut best: HashMap<(u32, u32), (f64, u32, u32)> = HashMap::new();
-        let at = |i: u32, w: usize| [(i as usize % w) as f64, (i as usize / w) as f64];
+        let sym = Symmetry::of(self, side);
+        // A closed shade goes on past its seam.
+        let (span, pad) = if self.wraps { (w - 1, w / 3) } else { (w, 0) };
+        let (wide, x0) = (span + 2 * pad, pad as f64);
+        let there = |i: usize| i / wide * w + (i % wide + span - pad) % span;
+        let more = Field { w: wide, h: self.h, dx: self.dx, dy: self.dy, v: Vec::new(), wraps: false };
+        let (gap, from) = more.nearest(|i| label[there(i)] != 0);
+        let near: Vec<u32> = from.iter().map(|&i| label[there(i as usize)]).collect();
+        let at = |i: u32| [(i as usize % wide) as f64 - x0, (i as usize / wide) as f64];
+        // Every meeting point not much longer than the shortest one of its pair.
+        let mut meets: HashMap<(u32, u32), (f64, Vec<(f64, u32, u32)>)> = HashMap::new();
         let mut meet = |i: usize, j: usize| {
-            let (a, b) = (from[i], from[j]);
-            let (la, lb) = (near[i], near[j]);
-            let (pa, pb) = (at(a, self.w), at(b, self.w));
+            let (a, b) = if near[i] < near[j] { (from[i], from[j]) } else { (from[j], from[i]) };
+            let (pa, pb) = (at(a), at(b));
             let d = (pa[0] - pb[0]).hypot(pa[1] - pb[1]);
-            let (key, val) = if la < lb { ((la, lb), (d, a, b)) } else { ((lb, la), (d, b, a)) };
-            let e = best.entry(key).or_insert(val);
-            if (val.0, val.1, val.2) < (e.0, e.1, e.2) {
-                *e = val;
+            let (least, all) = meets.entry((near[i].min(near[j]), near[i].max(near[j]))).or_insert((d, Vec::new()));
+            if d <= *least * NEARLY + 1.0 {
+                *least = least.min(d);
+                all.push((d, a, b));
             }
         };
-        for (y, row) in near.chunks_exact(self.w).enumerate() {
-            for x in (1..self.w).filter(|&x| row[x - 1] != row[x]) {
-                meet(y * self.w + x - 1, y * self.w + x);
-            }
-            let above = near.get((y + 1) * self.w..(y + 2) * self.w).unwrap_or(&[]);
-            for x in (0..above.len()).filter(|&x| row[x] != above[x]) {
-                meet(y * self.w + x, (y + 1) * self.w + x);
+        let own = pad..(pad + span + 1).min(wide);
+        for y in 0..self.h {
+            for x in own.clone() {
+                let i = y * wide + x;
+                if x > 0 && near[i - 1] != near[i] {
+                    meet(i - 1, i);
+                }
+                if y > 0 && near[i - wide] != near[i] {
+                    meet(i - wide, i);
+                }
             }
         }
-        let mut edges: Vec<_> = best.into_iter().collect();
-        edges.sort_by(|a, b| a.1.0.total_cmp(&b.1.0).then(a.0.cmp(&b.0)));
-        let mut parent: Vec<usize> = (0..=n).map(|l| if root[l] { 0 } else { l }).collect();
-        fn find(p: &mut [usize], mut i: usize) -> usize {
-            while p[i] != i {
-                p[i] = p[p[i]];
-                i = p[i];
+        // Bars this close are one.
+        let close = width / self.dx * 1.5 + 1.0;
+        // The piece at the end of a bar, no more than `far` nodes away, and where the bar has to end
+        // to touch it: half its width reaches that far by itself. Two bars made one end in front of a
+        // notch between their ends, so it goes on straight into that; else to the nearest place.
+        let half = (width / 2.0 / self.dx) as f32;
+        let end = |p: [f64; 2], back: [f64; 2], far: f32| {
+            let node = |p: [f64; 2]| p[1].round().max(0.0) as usize * wide + (p[0].round() + x0).rem_euclid(wide as f64) as usize;
+            let i = node(p);
+            if *gap.get(i)? > far * far {
+                return None;
             }
-            i
+            let long = (p[0] - back[0]).hypot(p[1] - back[1]).max(1.0);
+            let on = |k: u32| [0, 1].map(|c| p[c] + (p[c] - back[c]) / long * f64::from(k));
+            let touch = |q: [f64; 2]| gap.get(node(q)).is_some_and(|&g| g <= half * half).then(|| (near[node(q)], q));
+            (0..=2 * close as u32).find_map(|k| touch(on(k))).or(Some((near[i], at(from[i]))))
+        };
+        let joins = |[a, b]: Bar, far: f32| {
+            let ((a, p), (b, q)) = end(a, b, far).zip(end(b, a, far))?;
+            (a != b).then_some(((a.min(b), a.max(b)), [p, q]))
+        };
+        // With a bar come the others that make its set whole, each between its own two pieces.
+        type Set = Vec<((u32, u32), Vec<Bar>)>;
+        let mut sets: Vec<(f64, (u32, u32), Set)> = meets
+            .into_iter()
+            .map(|(pair, (least, all))| {
+                let bar = choose(all.iter().map(|&(d, a, b)| (d, [at(a), at(b)])).collect(), least, &sym, |bar| joins(bar, close as f32).is_some_and(|j| j.0 == pair));
+                let mut bars = sym.set(bar, close, upright);
+                bars[0] = joins(bars[0], close as f32).filter(|j| j.0 == pair).map_or(bar, |j| j.1);
+                let long = (bars[0][0][0] - bars[0][1][0]).hypot(bars[0][0][1] - bars[0][1][1]);
+                let mut set: Set = vec![(pair, vec![bars[0]])];
+                for &bar in &bars[1..] {
+                    let Some((pair, bar)) = joins(bar, close as f32) else { continue };
+                    match set.iter_mut().find(|s| s.0 == pair) {
+                        Some(s) => s.1.push(bar),
+                        None => set.push((pair, vec![bar])),
+                    }
+                }
+                // A bar that needs a twin for the same two pieces takes twice the light.
+                let twins = if set[0].1.len() > sym.turns() || set.len() > 1 && set[0].1.len() > 1 { 2.0 } else { 1.0 };
+                (long * twins, pair, set)
+            })
+            .collect();
+        sets.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        // 0 stands for everything anchored and must stay a root.
+        let alone: Vec<u32> = (0..=n as u32).map(|l| if root[l as usize] { 0 } else { l }).collect();
+        let join = |parent: &mut [u32], set: &Set| {
+            for &((a, b), _) in set {
+                let (a, b) = (find(parent, a), find(parent, b));
+                parent[a.max(b) as usize] = a.min(b);
+            }
+        };
+        let mut parent = alone.clone();
+        sets.retain(|(_, (a, b), set)| {
+            let needed = find(&mut parent, *a) != find(&mut parent, *b);
+            if needed {
+                join(&mut parent, set);
+            }
+            needed
+        });
+        // A whole set can make an earlier one needless: the longest go first.
+        for k in (0..sets.len()).rev() {
+            let mut without = alone.clone();
+            sets.iter().enumerate().filter(|s| s.0 != k).for_each(|s| join(&mut without, &s.1.2));
+            if sets[k].2.iter().all(|s| find(&mut without, s.0.0) == find(&mut without, s.0.1)) {
+                sets.remove(k);
+            }
         }
-        for ((a, b), (_, pa, pb)) in edges {
-            let (ra, rb) = (find(&mut parent, a as usize), find(&mut parent, b as usize));
-            if ra == rb {
-                continue;
+        for (_, bars) in sets.into_iter().flat_map(|s| s.2) {
+            for [a, b] in sym.thinned(bars, [(w - 1) as f64 / 2.0, (self.h - 1) as f64 / 2.0]) {
+                self.rooted_bar(a, b, width);
+                ties.bars.push([a, b].map(|p| [p[0] * self.dx, p[1] * self.dy]));
             }
-            // 0 stands for everything anchored and must stay a root.
-            parent[ra.max(rb)] = ra.min(rb);
-            let (pa, pb) = (at(pa, self.w), at(pb, self.w));
-            self.rooted_bar(pa, pb, width);
-            let mm = |p: [f64; 2]| [p[0] * self.dx, p[1] * self.dy];
-            ties.bars.push([mm(pa), mm(pb)]);
         }
         let mut runs = self.bits().runs(false, self.wraps);
         let (of, n) = runs.pieces();
@@ -534,6 +642,13 @@ pub struct Ties {
     pub crumbs: usize,
     /// The bridges, in mm on the field.
     pub bars: Vec<[[f64; 2]; 2]>,
+}
+
+impl Ties {
+    /// As for the mirror image of `f`.
+    pub(crate) fn mirrored(&self, f: &Field) -> Ties {
+        Ties { bars: self.bars.iter().map(|b| b.map(|[x, y]| [(f.w - 1) as f64 * f.dx - x, y])).collect(), ..*self }
+    }
 }
 
 #[cfg(test)]
@@ -598,9 +713,21 @@ mod tests {
     #[test]
     fn islands_are_tied_to_the_bottom() {
         let mut f = field(&["..........", ".##....##.", ".##....##.", "..........", "..........", "##########"]);
-        let t = f.tie(|i| i < 10, 1.0, Some(1.0));
+        let t = f.tie(|i| i < 10, 1.0, Some((1.0, 10, false)));
         assert_eq!((t.islands, t.loose, t.bars.len()), (2, 0, 2));
         assert_eq!(f.components().1, 1);
+    }
+
+    #[test]
+    fn a_bar_stands_in_the_middle_of_the_narrows() {
+        // Nothing regular: a slab along the foot, and a tower that is no part of it.
+        let (w, h) = (161, 81);
+        let ink = |x: usize, y: usize| y < 10 || (40..=90).contains(&x) && (20..=40).contains(&y) || (120..=130).contains(&x) && y < 70;
+        let v = (0..w * h).map(|i| if ink(i % w, i / w) { 1.0 } else { 0.0 }).collect();
+        let mut f = Field { w, h, dx: 0.5, dy: 0.5, v, wraps: false };
+        let t = f.tie(|i| i < w, 1.0, Some((1.0, w - 1, false)));
+        assert_eq!((t.loose, t.bars.len()), (0, 1));
+        assert!((t.bars[0][0][0] - 32.5).abs() < 1.5, "{:?}", t.bars);
     }
 
     #[test]

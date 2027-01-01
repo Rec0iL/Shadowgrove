@@ -1,0 +1,240 @@
+// Uses every control of the built page (dist/index.html) with a real mouse and looks after each one
+// whether the page is still whole: npm test. Needs Chrome, nothing else.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const app = path.resolve(import.meta.dirname, '..');
+const CHROME = process.env.CHROME ?? ['/usr/bin/google-chrome', '/usr/bin/chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => fs.existsSync(p));
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shadowgrove-ui-'));
+const picture = path.join(tmp, 'star.svg');
+fs.writeFileSync(picture, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M50 5 61 39H97L68 60 79 95 50 74 21 95 32 60 3 39H39Z"/></svg>');
+
+/** Runs in the page. */
+function helpers() {
+  const text = (e) => [...e.childNodes].filter((n) => n.nodeType === 3 || n.tagName === 'SPAN' || n.tagName === 'B').map((n) => (n.nodeType === 3 ? n.data : text(n))).join(' ').replace(/\s+/g, ' ').trim();
+  const shown = (e) => e.checkVisibility() && !e.hidden;
+  const name = (e) => {
+    const label = e.labels?.[0];
+    if (e.type === 'radio') return `${text(e.closest('fieldset').querySelector('legend'))}: ${text(label)}`;
+    return label ? text(label) : e.getAttribute('aria-label') || text(e);
+  };
+  const root = () => document.querySelector('dialog[open]') ?? document.querySelector('aside');
+  const ui = (window.ui = {
+    list: () => [...root().querySelectorAll('input, button')].filter((e) => e.type !== 'file' && !e.disabled && shown(e.labels?.[0] ?? e) && !/, exact value$/.test(e.getAttribute('aria-label') ?? '')).map(name),
+    find: (key) => [...root().querySelectorAll('input, button')].find((e) => e.type !== 'file' && name(e) === key),
+    state: (key) => { const e = ui.find(key); return e && { type: e.type, checked: e.checked, value: e.value, min: +e.min, max: +e.max }; },
+    /** Scrolls only what the user can scroll too, and says where to click; `part`: how far along. */
+    place: (e, part = 0.5) => {
+      if (!e) return { why: 'is gone' };
+      const box = e.type === 'radio' ? e.labels[0] : e;
+      for (let p = box.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) { const [a, b] = [box.getBoundingClientRect(), p.getBoundingClientRect()]; p.scrollTop += a.top + a.height / 2 - b.top - b.height / 2; }
+      const r = box.getBoundingClientRect(), [x, y] = [r.left + r.width * part, r.top + r.height / 2], hit = document.elementFromPoint(x, y);
+      if (!r.width || !r.height) return { why: 'has no size' };
+      if (!hit || !(box.contains(hit) || hit.contains(box) && hit.tagName === 'LABEL')) return { why: `is covered by or outside of ${hit?.tagName ?? 'the window'}` };
+      return { x, y };
+    },
+    /** What is wrong with the page, if anything. */
+    broken: () => {
+      const out = [];
+      for (const e of document.querySelectorAll('*')) if ((e.scrollTop || e.scrollLeft) && /hidden|clip/.test(getComputedStyle(e).overflowY)) out.push(`${e.tagName.toLowerCase()} slid by ${Math.round(e.scrollTop)} px, though nobody can scroll it back`);
+      if (document.querySelector('dialog[open]')) return out;
+      for (const [what, e] of [['title', document.querySelector('h1')], ['tabs', document.querySelector('aside > fieldset')], ['settings', document.querySelector('.tab')?.firstElementChild?.closest('.scroll')]]) {
+        const r = e?.getBoundingClientRect();
+        if (!r || r.width < 50 || r.height < 20 || r.top < 0 || r.bottom > innerHeight + 1 || r.left < 0 || r.right > innerWidth + 1) out.push(`the sidebar's ${what} cannot be seen`);
+      }
+      if (!document.querySelector('.tab')?.innerText.trim()) out.push('the sidebar is empty');
+      return out;
+    },
+  });
+}
+
+/** One Chrome with the page open. */
+async function open({ width, height, graphics }) {
+  const dir = fs.mkdtempSync(path.join(tmp, 'chrome-'));
+  const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, `--window-size=${width},${height}`, '--no-first-run', '--allow-file-access-from-files', '--disable-gpu',
+    ...(graphics ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--disable-3d-apis']), ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: 'ignore' });
+  const file = path.join(dir, 'DevToolsActivePort');
+  for (let i = 0; i < 200 && !fs.existsSync(file); i++) await wait(100);
+  await wait(100);
+  const port = fs.readFileSync(file, 'utf8').split('\n')[0];
+  const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((ok) => ws.addEventListener('open', ok));
+  const open = new Map(), t = { errors: [], downloads: 0, choosers: 0 };
+  let id = 0;
+  ws.addEventListener('message', ({ data }) => {
+    const m = JSON.parse(data);
+    if (m.id) { if (!open.has(m.id)) return; const { ok, no } = open.get(m.id); open.delete(m.id); m.error ? no(new Error(m.error.message)) : ok(m.result); }
+    else if (m.method === 'Runtime.exceptionThrown') t.errors.push(m.params.exceptionDetails.exception?.description?.split('\n')[0] ?? m.params.exceptionDetails.text);
+    else if (m.method === 'Browser.downloadWillBegin') t.downloads++;
+    else if (m.method === 'Page.fileChooserOpened') t.choosers++;
+  });
+  t.send = (method, params = {}) => new Promise((ok, no) => { open.set(++id, { ok, no }); ws.send(JSON.stringify({ id, method, params })); });
+  /** A function of the page's `ui`, run there. */
+  t.ask = async (f, ...args) => {
+    const r = await t.send('Runtime.evaluate', { expression: `(${f})(${args.map((a) => JSON.stringify(a)).join(',')})`, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result.value;
+  };
+  t.until = async (what, f, ...args) => { for (let i = 0; i < 600; i++) { if (await t.ask(f, ...args)) return; await wait(100); } throw new Error(`waited a minute for ${what}`); };
+  const mouse = (type, x, y, buttons) => t.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 });
+  t.click = async (x, y) => { await mouse('mousePressed', x, y, 1); await mouse('mouseReleased', x, y, 0); await wait(60); };
+  t.drag = async (x, y, dx, dy) => { await mouse('mouseMoved', x, y, 0); await mouse('mousePressed', x, y, 1); for (const k of [0.3, 0.7, 1]) await mouse('mouseMoved', x + dx * k, y + dy * k, 1); await mouse('mouseReleased', x + dx, y + dy, 0); await wait(200); };
+  t.type = async (s) => { await t.send('Input.insertText', { text: s }); for (const type of ['keyDown', 'keyUp']) await t.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : undefined }); await wait(60); };
+  t.close = async () => { const gone = new Promise((ok) => chrome.once('exit', ok)); ws.send(JSON.stringify({ id: ++id, method: 'Browser.close' })); await gone; };
+  for (const d of ['Runtime', 'Page', 'DOM']) await t.send(`${d}.enable`);
+  await t.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await t.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await t.send('Page.setInterceptFileChooserDialog', { enabled: true });
+  await t.send('Browser.setDownloadBehavior', { behavior: 'deny', eventsEnabled: true });
+  await t.send('Page.navigate', { url: `file://${app}/dist/index.html` });
+  await t.until('the page', () => !!document.querySelector('.tab'));
+  await t.ask(helpers);
+  return t;
+}
+
+const problems = [], seen = new Set();
+/** A step of one run: what goes wrong is noted under its name, the run goes on. */
+const step = (t, run) => async (name, f) => {
+  const had = t.errors.length;
+  let why;
+  try { why = await f(); } catch (e) { why = e.message; }
+  const all = [why, ...(await t.ask(() => ui.broken())), ...t.errors.slice(had)].filter(Boolean);
+  if (all.length) problems.push(`${run} › ${name}: ${[...new Set(all)].join('; ')}`);
+  return !all.length;
+};
+const press = async (t, key, part) => {
+  const p = await t.ask((key, part) => ui.place(ui.find(key), part), key, part);
+  if (p.why) throw new Error(p.why);
+  await t.click(p.x, p.y);
+};
+const FILES = /3MF|STL|^Download|^Save the project/;
+
+/** Every control of the sidebar, also those that only come up with others. */
+async function sidebar(run, { mode, ...size }) {
+  const t = await open({ ...size, graphics: false }), at = step(t, run), done = new Set();
+  const visit = async (key) => {
+    done.add(key); seen.add(key); if (process.env.LOG) console.log(run, key);
+    const before = await t.ask(() => ui.list()), was = await t.ask((k) => ui.state(k), key);
+    if (!was) return;
+    const chosen = was.type === 'radio' && (await t.ask((k) => { const e = ui.find(k), on = [...document.getElementsByName(e.name)].find((r) => r.checked); return on && ui.list().find((k) => ui.find(k) === on); }, key));
+    const fine = await at(key, async () => {
+      const [files, choosers] = [t.downloads, t.choosers];
+      await press(t, key, was.type === 'range' ? ((was.value - was.min) / (was.max - was.min) > 0.5 ? 0.25 : 0.75) : 0.5);
+      const now = await t.ask((k) => ui.state(k), key);
+      if (was.type === 'radio' && !now?.checked) return 'is not chosen after a click';
+      if (was.type === 'checkbox' && now?.checked === was.checked) return 'does not switch';
+      if (was.type === 'range') {
+        if (now?.value === was.value) return 'does not move';
+        const box = await t.ask((k) => ui.place(ui.find(k).closest('.slider').querySelector('[type=text]')), key);
+        if (box.why) return `its number ${box.why}`;
+        await t.click(box.x, box.y); await t.type('99999');
+        const top = await t.ask((k) => ui.state(k), key);
+        if (Math.abs(top.value - top.max) > 0.11) return `takes ${top.value} for a number over its largest, ${top.max}`;
+        await t.click(box.x, box.y); await t.type(was.value);
+      }
+      if (was.type === 'number') { await t.ask((k) => ui.find(k).select(), key); await t.type('1'); if (+(await t.ask((k) => ui.state(k), key)).value < was.min) return 'goes below its smallest'; await t.ask((k) => ui.find(k).select(), key); await t.type(was.value); }
+      if (FILES.test(key)) for (let i = 0; t.downloads === files; i++) { if (i > 400) return 'saves nothing'; await wait(100); }
+      if (/Open a project|own picture|another picture/.test(key) && t.choosers === choosers) return 'asks for no file';
+      if (FILES.test(key)) await t.until('the files', () => !document.querySelector('.button.main:disabled'));
+    });
+    if (await t.ask(() => !!document.querySelector('dialog[open]'))) await t.ask(() => document.querySelector('dialog[open]').close());
+    const after = await t.ask(() => ui.list());
+    // What this hides is looked at later: first what it brings up, then back.
+    if (fine && before.some((k) => !done.has(k) && !after.includes(k))) {
+      for (const k of after) if (!before.includes(k) && !done.has(k)) await visit(k);
+      if (was.type === 'checkbox') await at(`${key}, back`, () => press(t, key));
+      else if (chosen && chosen !== key) await at(`${chosen}, back`, () => press(t, chosen));
+    }
+  };
+  const all = async () => { for (let k; (k = (await t.ask(() => ui.list())).find((k) => !done.has(k))); ) await visit(k); };
+  let n = 0;
+  for (const tab of ['Lamp', 'Picture', 'Print']) {
+    done.clear(); // two tabs may use the same name
+    for (const k of ['Undo', 'Redo']) done.add(k);
+    await at(tab, () => press(t, `Step: ${tab}`));
+    if (tab === 'Lamp') { await at(mode, () => press(t, `Where the picture appears: ${mode}`)); for (const m of ['Wall', 'Corner', 'Ceiling']) done.add(`Where the picture appears: ${m}`); seen.add(`Where the picture appears: ${mode}`); }
+    for (const m of ['Picture', 'Lamp', 'Print']) done.add(`Step: ${m}`);
+    if (tab === 'Print') await t.until('the parts', () => !document.querySelector('.work.busy') && !document.querySelector('.button.main')?.disabled);
+    await all();
+    if (tab === 'Picture') {
+      await at('a picture of my own', async () => {
+        const { root } = await t.send('DOM.getDocument'), { nodeId } = await t.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.tab input[type=file]' });
+        await t.send('DOM.setFileInputFiles', { nodeId, files: [picture] }); await t.until('the picture', () => !!document.querySelector('.drop canvas'));
+      });
+      await all();
+    }
+    n += done.size - 5;
+  }
+  await t.close(); return n;
+}
+
+const pressing = (t) => (sel, part) => t.ask((sel, part) => ui.place([...document.querySelectorAll(sel)].at(-1), part), sel, part).then(async (p) => { if (p.why) throw new Error(`${sel} ${p.why}`); await t.click(p.x, p.y); });
+/** What lies round the sidebar. Two halves, as drawing in 3D without a graphics card takes its time. */
+async function stage(run, size) {
+  const t = await open({ ...size, graphics: true }), at = step(t, run);
+  await t.until('the lamp', () => !document.querySelector('.wait') && !document.querySelector('.work.busy'));
+  await (run === 'guide' ? guide : views)(t, at);
+  await t.close(); return run === 'guide' ? 3 : 9;
+}
+
+/** The views, lamp, day, camera, undo and the picture's handles. */
+async function views(t, at) {
+  const on = pressing(t), value = (key) => t.ask((k) => +ui.state(k).value, key);
+  await at('the picture can be moved, sized and turned', async () => {
+    for (const [what, sel, key, dx, dy] of [['move', '[role=application]', 'Sideways', 60, 0], ['size', 'rect[role=presentation]', 'Width', 40, 40], ['turn', 'circle[role=presentation]', 'Turn', 70, 30]]) {
+      const was = await value(key), p = await t.ask((sel) => { const r = [...document.querySelectorAll(sel)].at(-1).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, sel);
+      await t.drag(...(what === 'move' ? [p[0] + 110, p[1] + 20] : p), dx, dy);
+      if ((await value(key)) === was) return `cannot ${what} it`;
+    }
+  });
+  await at('undo and redo', async () => {
+    const was = await value('Turn'); await press(t, 'Undo'); const back = await value('Turn'); await press(t, 'Redo');
+    if (back === was || (await value('Turn')) !== was) return 'do not go back and forth';
+  });
+  for (const v of ['Parts', 'Room', 'Front']) await at(v, async () => { const e = await t.ask((v) => ui.place([...document.querySelectorAll('nav label')].find((l) => l.textContent.trim() === v)), v); if (e.why) return e.why; await t.click(e.x, e.y); if (!(await t.ask((v) => [...document.querySelectorAll('nav label')].find((l) => l.textContent.trim() === v).classList.contains('on'), v))) return 'is not chosen'; });
+  for (const [name, sel, attr] of [['the lamp’s switch', '.corner .lamp', 'aria-pressed'], ['day and evening', '.corner .tool:nth-child(2)', 'aria-label']]) await at(name, async () => {
+    const read = () => t.ask((s, a) => document.querySelector(s).getAttribute(a), sel, attr), was = await read();
+    await on(sel); if ((await read()) === was) return 'does nothing'; await on(sel); if ((await read()) !== was) return 'does not go back';
+  });
+  await at('the camera', async () => { const was = t.downloads; await on('.corner .tool:nth-child(3)'); for (let i = 0; t.downloads === was; i++) { if (i > 200) return 'saves nothing'; await wait(100); } });
+}
+
+/** The build guide, the Impressum and the links. */
+async function guide(t, at) {
+  const on = pressing(t);
+  await at('the guide', async () => {
+    await t.until('the parts', () => !document.querySelector('.foot .main').disabled); await on('.foot .main'); await t.until('the guide', () => !!document.querySelector('dialog[open]'));
+    const steps = await t.ask(() => document.querySelectorAll('dialog li button').length), now = () => t.ask(() => [...document.querySelectorAll('dialog li button')].findIndex((b) => b.getAttribute('aria-current')));
+    if (steps < 4) return `has only ${steps} steps`;
+    for (let i = 1; i < steps; i++) { await on('dialog .button.main'); for (let w = 0; (await now()) !== i; w++) { if (w > 50) return `does not get to step ${i + 1}`; await wait(100); } }
+    await on('dialog .move .button:first-child'); if ((await now()) !== steps - 2) return 'does not go back';
+    await on('dialog section li:nth-child(2) button'); if ((await now()) !== 1) return 'does not go to the step picked';
+    await on('dialog [type=range]', 0.9); const late = await t.ask(() => +document.querySelector('dialog [type=range]').value); if (Math.abs(late - 0.9) > 0.05) return `is at ${late} after a click at 0.9`;
+    await on('dialog .icon.wide'); if (!(await t.ask(() => !!document.querySelector('dialog [aria-label=Pause]')))) return 'does not play'; await on('dialog [aria-label=Pause]');
+    await on('dialog section li:last-child button'); await on('dialog .button.main'); if (await t.ask(() => !!document.querySelector('dialog[open]'))) return 'does not close when done';
+    await on('.foot .main'); await on('dialog [aria-label=Close]'); if (await t.ask(() => !!document.querySelector('dialog[open]'))) return 'does not close';
+  });
+  // Name and address are only there where the page is published from.
+  if (await t.ask(() => !!document.querySelector('.foot button[lang=de]'))) await at('the Impressum', async () => { await on('.foot button[lang=de]'); if (!(await t.ask(() => !!document.querySelector('dialog[open]')))) return 'does not open'; await on('dialog[open] .icon'); if (await t.ask(() => !!document.querySelector('dialog[open]'))) return 'does not close'; });
+  await at('links', () => t.ask(() => { const bad = [...document.querySelectorAll('a')].filter((a) => !/^(https|mailto):/.test(a.href)); return bad.length ? `${bad.length} lead nowhere` : ''; }));
+}
+
+const big = { width: 1300, height: 900 }, phone = { width: 390, height: 844 };
+const runs = { wall: () => sidebar('wall', { ...big, mode: 'Wall' }), corner: () => sidebar('corner', { ...big, mode: 'Corner' }), ceiling: () => sidebar('ceiling', { ...big, mode: 'Ceiling' }), phone: () => sidebar('phone', { ...phone, mode: 'Wall' }), stage: () => stage('stage', big), guide: () => stage('guide', big) };
+const only = process.argv.slice(2), t0 = Date.now();
+await Promise.all(Object.entries(runs).filter(([n]) => !only.length || only.includes(n)).map(async ([n, f]) => { try { console.log(`${n}: ${await f()} controls, ${Math.round((Date.now() - t0) / 1000)} s`); } catch (e) { problems.push(`${n}: ${e.message}`); } }));
+if (!only.length) {
+  // Every label in the source has to have been met above, so nothing new goes untested.
+  const met = [...seen].join('\n');
+  for (const f of ['PictureTab', 'LampTab', 'Socket', 'PrintTab']) {
+    const src = fs.readFileSync(`${app}/src/ui/${f}.svelte`, 'utf8'), labels = [...src.matchAll(/\blabel(?:="([^"{]+)"|: '([^']+)'|=\{[^}]*?\? '([^']+)' : '([^']+)')/g)].flatMap((m) => m.slice(1).filter(Boolean));
+    for (const l of new Set(labels)) if (!met.includes(l)) problems.push(`${f}: "${l}" was never met`);
+  }
+}
+process.on('exit', () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* Chrome still holds a file: the system clears it */ } });
+if (problems.length) { console.log(`\n${problems.length} problems:\n- ${problems.join('\n- ')}`); process.exit(1); }
+console.log('All controls work.');

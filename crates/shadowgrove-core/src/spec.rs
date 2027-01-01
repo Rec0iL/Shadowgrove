@@ -106,6 +106,16 @@ pub enum UsbMount {
     Plate,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SwitchKind {
+    /// Goes through a round hole and is held by a nut: a push button or a small toggle switch.
+    #[default]
+    Button,
+    /// Pushed into a rectangular hole from outside, where it clicks in: a rocker switch.
+    Slot,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Spec {
@@ -149,9 +159,14 @@ pub struct Spec {
     /// Of the plate.
     pub usb_height: f64,
     pub usb_thickness: f64,
+    pub switch_kind: SwitchKind,
     /// Hole in the base for the push button, and the diameter of its head.
     pub switch_hole: f64,
     pub switch_head: f64,
+    /// Hole for a switch that is pushed in, and how far its edge stands over on each side.
+    pub slot_width: f64,
+    pub slot_height: f64,
+    pub slot_rim: f64,
     /// Swappable shades: a frame with magnets in the shade, magnets in the base.
     pub magnets: bool,
     pub magnet_d: f64,
@@ -208,8 +223,12 @@ impl Default for Spec {
             usb_length: 12.5,
             usb_height: 6.8,
             usb_thickness: 1.5,
+            switch_kind: SwitchKind::Button,
             switch_hole: 12.0,
             switch_head: 14.0,
+            slot_width: 19.0,
+            slot_height: 13.0,
+            slot_rim: 1.2,
             magnets: true,
             magnet_d: 6.0,
             magnet_h: 2.0,
@@ -261,9 +280,12 @@ impl Spec {
         fix(&mut self.min_width, 0.2, 5.0, 0.8);
         fix(&mut self.bridge_width, 0.4, 6.0, 1.0);
         fix(&mut self.load, 1.0, 100.0, 10.0);
-        fix(&mut self.switch_hole, 6.0, 25.0, 12.0);
+        fix(&mut self.switch_hole, 4.0, 22.0, 12.0);
         self.switch_head = if self.switch_head.is_finite() { self.switch_head } else { 14.0 }
             .clamp(self.switch_hole + 0.5, self.switch_hole + 12.0);
+        fix(&mut self.slot_width, 4.0, 30.0, 19.0);
+        fix(&mut self.slot_height, 3.0, 22.0, 13.0);
+        fix(&mut self.slot_rim, 0.3, 4.0, 1.2);
         // A plate has to reach past both sides of the plug.
         let least = if self.usb_mount == UsbMount::Plate { 16.0 } else { 12.0 };
         fix(&mut self.usb_width, least, 30.0, 21.5);
@@ -398,14 +420,47 @@ impl Spec {
         if self.round() { 0.0 } else { std::f64::consts::PI / f64::from(self.sides) }
     }
 
-    /// Diameter the switch's nut needs inside the base (hexagon, corner to corner, with play).
+    pub fn slotted(&self) -> bool {
+        self.switch_kind == SwitchKind::Slot
+    }
+
+    /// Diameter the button's nut needs inside the base (hexagon, corner to corner, with play). The
+    /// nut of a thin thread is wider for its size.
     pub fn nut(&self) -> f64 {
-        self.switch_hole * 1.36
+        (self.switch_hole * 1.36).max(self.switch_hole + 3.5)
+    }
+
+    /// What of the switch is seen from outside: width and height.
+    pub fn switch_face(&self) -> [f64; 2] {
+        if self.slotted() { [self.slot_width, self.slot_height].map(|v| v + 2.0 * self.slot_rim) } else { [self.switch_head; 2] }
+    }
+
+    /// Width and height of the switch behind its wall. The body of a small toggle switch is 13 mm
+    /// wide, however thin its thread.
+    pub fn switch_back(&self) -> [f64; 2] {
+        if self.slotted() { [self.slot_width, self.slot_height] } else { [self.nut().max(15.0); 2] }
+    }
+
+    /// The larger of both.
+    pub fn switch_room(&self) -> [f64; 2] {
+        let (face, back) = (self.switch_face(), self.switch_back());
+        [face[0].max(back[0]), face[1].max(back[1])]
+    }
+
+    /// Room the switch and its wires need behind the wall.
+    pub fn switch_deep(&self) -> f64 {
+        if self.slotted() { 28.0 } else { (self.switch_hole * 1.9 + 10.0).max(26.0) }
+    }
+
+    /// Its hole in words, mm.
+    pub fn switch_size(&self) -> String {
+        let mm = |v: f64| (v * 10.0).round() / 10.0;
+        if self.slotted() { format!("{} x {}", mm(self.slot_width), mm(self.slot_height)) } else { mm(self.switch_hole).to_string() }
     }
 
     /// Height of the base with its cover.
     pub fn base_height(&self) -> f64 {
-        let button = self.nut().max(self.switch_head);
+        let button = self.switch_room()[1];
         if self.cornered() {
             // The button lies in the fold, the batteries flat on one wall.
             let bay = if self.power == Power::Battery { crate::base::BAY_TOP * self.wide() } else { 0.0 };
@@ -453,7 +508,9 @@ impl Spec {
 
     pub fn switch_z(&self) -> f64 {
         if self.cornered() {
-            return self.floor() + self.nut().max(self.switch_head) / 2.0 * self.wide() + 0.5;
+            // It stands in the fold: a circle touches both walls, a rectangle with its lower corners.
+            let [w, h] = self.switch_room();
+            return self.floor() + if self.slotted() { (w + h) / 2.0 } else { h / 2.0 * self.wide() } + 0.5;
         }
         FLOOR + (self.base_height() - FLOOR - COVER) / 2.0
     }

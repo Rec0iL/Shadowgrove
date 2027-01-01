@@ -10,6 +10,7 @@ pub mod picture;
 pub mod raster;
 pub mod shade;
 pub mod spec;
+mod symmetry;
 pub mod trace;
 
 use serde::Serialize;

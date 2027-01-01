@@ -8,7 +8,7 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, SQRT_2, TAU};
 use manifold_rust::linalg::{Mat3x4, Vec2, Vec3};
 use manifold_rust::manifold::Manifold as Solid;
 
-use crate::base::{BAY, BAY_TOP, BAY_WALL, BOSS, FRAME, SKIN, STEM, all, bore, cuboid, lift, rod, tab_wall, towards, usb_seat};
+use crate::base::{BAY, BAY_TOP, BAY_WALL, BOSS, FRAME, SKIN, STEM, all, bore, switch_hole, cuboid, lift, rod, tab_wall, towards, usb_seat};
 use crate::spec::{COVER, FLOOR, Power, Spec};
 
 /// The stem stands this far out of the fold, where there is room for it.
@@ -38,17 +38,12 @@ impl Spec {
 
     /// Half the width the button needs in its tip.
     fn button_side(&self) -> f64 {
-        (self.switch_head / 2.0 + 0.8).max(self.nut() / 2.0 + 1.8)
-    }
-
-    /// Room the button and its wires need behind its wall.
-    pub(crate) fn button_deep(&self) -> f64 {
-        self.switch_hole * 1.9 + 10.0
+        (self.switch_face()[0] / 2.0 + 0.8).max(self.switch_back()[0] / 2.0 + 1.8)
     }
 }
 
 pub fn least_half(s: &Spec) -> f64 {
-    let button = s.button_side() + FLOOR + s.button_deep() + STEM + 2.6;
+    let button = s.button_side() + FLOOR + s.switch_deep() + STEM + 2.6;
     let power = if s.power == Power::Battery {
         (BAY_IN + BAY[1] + BAY_WALL) / SQRT_2 + BAY[0] / 2.0 + BAY_WALL
     } else {
@@ -109,10 +104,12 @@ fn at_magnets(s: &Spec, way: f64, z0: f64, z1: f64, r: f64) -> Vec<Solid> {
 }
 
 /// What the button takes up in its tip, cut out of whatever is inside the base.
-fn button_room(s: &Spec, side: f64, deep: f64) -> Solid {
+/// Room round something `size` wide and high in the switch's place, `more` on each side.
+fn button_room(s: &Spec, size: [f64; 2], more: f64, deep: f64) -> Solid {
+    let [side, down] = size.map(|v| v / 2.0 + more);
     let up = s.power == Power::UsbC;
     let face = s.tips()[usize::from(up)] - FLOOR;
-    towards(cuboid([face - deep, -side, s.switch_z() - side], [face, side, 200.0]), if up { FRAC_PI_2 } else { -FRAC_PI_2 })
+    towards(cuboid([face - deep, -side, s.switch_z() - down], [face, side, 200.0]), if up { FRAC_PI_2 } else { -FRAC_PI_2 })
 }
 
 fn usb_room(s: &Spec, side: f64) -> Solid {
@@ -134,9 +131,9 @@ pub fn tray(s: &Spec, way: f64) -> Solid {
     let mut cut = vec![rod([0.0; 2], FOOT, 200.0, STEM + s.clearance, STEM + s.clearance)];
 
     // Openings in the wall along the fold: for the button, and for the wires in front of the stem.
-    let mut open = vec![button_room(s, s.nut() / 2.0 + 0.6, s.button_deep()), cuboid([-5.0, -18.0, SEAT], [5.0, -STEM, 200.0])];
+    let mut open = vec![button_room(s, s.switch_back(), 0.6, s.switch_deep()), cuboid([-5.0, -18.0, SEAT], [5.0, -STEM, 200.0])];
     let (a, face) = (s.switch_angle(), s.switch_from());
-    cut.push(towards(bore(face - FLOOR - 2.0, face + 2.0, s.switch_z(), (s.switch_hole + s.clearance) / 2.0), a));
+    cut.push(towards(switch_hole(s, face - FLOOR - 2.0, face + 2.0), a));
 
     // Hung on a screw in each wall: in at the bottom, held at the top. The lamp goes into the
     // corner at a slant to each wall, so the way in for the head is longer than the head.
@@ -188,7 +185,7 @@ pub fn cover(s: &Spec, way: f64) -> Solid {
     let lip = fold(&(ring(0.0, low - 3.0, low + 0.1) - ring(1.6, low - 4.0, low + 1.0)), way);
     // Room for the wall along the fold and for what sits in the tips and on the wall.
     let mut free = vec![cuboid([-MITRE - s.clearance, -900.0, -1.0], [MITRE + s.clearance, 900.0, 900.0])];
-    free.push(button_room(s, s.nut().max(s.switch_head) / 2.0 + 1.5, 14.0));
+    free.push(button_room(s, s.switch_room(), 1.5, 14.0));
     match s.power {
         Power::Battery => free.push(bay(-1.0, BAY_WALL + 0.3, 0.0, BAY_TOP)),
         Power::UsbC => free.push(usb_room(s, s.usb_side() + 0.5)),

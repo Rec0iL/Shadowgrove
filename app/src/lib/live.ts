@@ -27,8 +27,10 @@ export function sizes(s: Spec, least: number) {
   const wide = corner ? Math.SQRT2 : 1;
   const viewer = corner ? s.viewer : Infinity;
   const angle = sides ? Math.PI / sides : 0;
-  const button = Math.max(s.switch_hole * 1.36, s.switch_head);
-  const inside = Math.max((2.4 + button / 2) * wide + button / 2 + 1, s.power === 'battery' ? 18.1 * wide : 0);
+  const slot = s.switch_kind === 'slot';
+  const button = slot ? s.slot_height + 2 * s.slot_rim : Math.max(s.switch_hole * 1.36, s.switch_hole + 3.5, 15, s.switch_head);
+  const up = slot ? (s.slot_width + 2 * s.slot_rim + button) / 2 : (button / 2) * wide;
+  const inside = Math.max(2.4 * wide + up + button / 2 + 1, s.power === 'battery' ? 18.1 * wide : 0);
   const base = corner ? inside + 3.2 * wide : Math.max(button + 6.6, 26);
   const strip = base + (s.magnets ? (s.magnet_h + 1.2) * wide + 0.8 + (s.frame_tabs ? s.tab_height : 0) : 1);
   const ceiling = s.mode === 'ceiling';

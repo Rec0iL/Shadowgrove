@@ -2,6 +2,7 @@
 export type Mode = 'wall' | 'corner' | 'ceiling';
 export type Power = 'battery' | 'usb_c';
 export type UsbMount = 'board' | 'plate';
+export type SwitchKind = 'button' | 'slot';
 export type LedKind = 'hat' | 'star';
 export type CoverPicture = 'none' | 'inlay' | 'glued';
 export type Vec3 = [number, number, number];
@@ -46,8 +47,12 @@ export interface Spec {
   usb_length: number;
   usb_height: number;
   usb_thickness: number;
+  switch_kind: SwitchKind;
   switch_hole: number;
   switch_head: number;
+  slot_width: number;
+  slot_height: number;
+  slot_rim: number;
   magnets: boolean;
   magnet_d: number;
   magnet_h: number;
@@ -76,7 +81,7 @@ export interface Pattern {
   detail: number;
 }
 
-export type Source = ({ type: 'pattern' } & Pattern) | { type: 'image'; name: string; url: string };
+export type Source = ({ type: 'pattern' } & Pattern) | { type: 'image'; name: string; url: string; as_drawn?: boolean };
 
 export interface PartHead {
   name: string;
@@ -167,6 +172,8 @@ export interface Ink {
   data: Uint8Array;
   /** Pixels from the middle to the edge of a round picture; 0 for one that fills its rectangle. */
   round: number;
+  /** A regular picture: it can be made exactly even. */
+  uneven?: boolean;
 }
 
 export const DEFAULTS: Spec = {
@@ -207,8 +214,12 @@ export const DEFAULTS: Spec = {
   usb_length: 12.5,
   usb_height: 6.8,
   usb_thickness: 1.5,
+  switch_kind: 'button',
   switch_hole: 12,
   switch_head: 14,
+  slot_width: 19,
+  slot_height: 13,
+  slot_rim: 1.2,
   magnets: true,
   magnet_d: 6,
   magnet_h: 2,

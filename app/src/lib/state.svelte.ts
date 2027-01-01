@@ -188,7 +188,7 @@ class Studio {
           const { kind, seed, detail } = source;
           this.ink = await engine.pattern({ kind, seed, detail });
         } else {
-          const ink = await inkFrom(source.url);
+          const ink = await inkFrom(source.url, source.as_drawn);
           await engine.picture(ink);
           this.ink = ink;
         }
@@ -219,7 +219,7 @@ class Studio {
         await this.pictures;
         const spec = plain(this.spec);
         const key = JSON.stringify([
-          spec.mode, spec.sides, spec.half, spec.led_height, spec.disc_height, spec.power, spec.switch_hole, spec.switch_head,
+          spec.mode, spec.sides, spec.half, spec.led_height, spec.disc_height, spec.power, spec.switch_kind, spec.switch_hole, spec.switch_head, spec.slot_width, spec.slot_height, spec.slot_rim,
           spec.magnets, spec.magnet_d, spec.magnet_h, spec.clearance, spec.led_kind, spec.led_d, spec.bed, spec.frame_tabs && [spec.tab_height, spec.tab_width, spec.tab_thickness],
           spec.clear_tube && [spec.tube_outer, spec.tube_inner, spec.tube_length],
           // Only a cover with a picture on it has to follow the picture.

@@ -91,7 +91,7 @@
     <h3>Test print</h3>
     <button class="button small" disabled={!!getting} onclick={() => get('test')}><Icon name="down" size={16} /> STL</button>
   </header>
-  <p class="note">A small plate that shows what your printer needs. Signs on it say where to try the button, a magnet and the LED. Then pick what fitted:</p>
+  <p class="note">A small plate that shows what your printer needs. Signs on it say where to try the switch, a magnet and the LED. Then pick what fitted:</p>
   <Choice
     label="Holes with this many dots fit"
     value={s.clearance}

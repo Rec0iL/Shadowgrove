@@ -7,6 +7,7 @@
 //! that carry a piece together, wherever they are.
 
 use crate::raster::{Bits, Field, Run, find};
+use crate::symmetry::Symmetry;
 use std::f64::consts::TAU;
 
 /// PLA, g per mm³.
@@ -372,6 +373,8 @@ impl Field {
     pub fn brace(&mut self, held: impl Fn(usize) -> bool, side: usize, width: f64, thick: f64, upright: bool, load: f64) -> (Vec<[[f64; 2]; 2]>, usize) {
         let stress = if upright { UPRIGHT } else { FLAT };
         let mut bars = Vec::new();
+        // One bar brings the others of its set, so a regular picture is held regularly.
+        let sym = Symmetry::of(self, side);
         let held = Bits::new(self.w, self.h, |x, y| held(y * self.w + x));
         loop {
             let solid = self.thick(2.5 * width);
@@ -388,10 +391,11 @@ impl Field {
                 let bar = self.way(&level, &weak, w, &all, side, width);
                 if bar.is_none() {
                     stuck.push((all, w.size));
+                    return None;
                 }
-                bar
+                bar.map(|(a, b)| (a, b, all))
             });
-            let Some((a, b)) = bar.filter(|_| bars.len() < MOST) else {
+            let Some((a, b, all)) = bar.filter(|_| bars.len() < MOST) else {
                 // A piece shows up once per step along its neck: count it once.
                 let mut left: Vec<Vec<bool>> = Vec::new();
                 for w in &weak {
@@ -402,9 +406,24 @@ impl Field {
                 return (bars, left.len());
             };
             let at = |i: usize| [(i % self.w) as f64, (i / self.w) as f64];
-            let (a, b) = (at(a), at(b));
-            bars.push([a, b]);
-            self.rooted_bar(a, b, width);
+            let mut set = sym.set([at(a), at(b)], width / self.dx * 1.5 + 1.0, upright);
+            // Only from material to material, where the picture is a little less regular.
+            let nodes = |p: [f64; 2]| {
+                let (x, y) = (p[0].round() as i64, p[1].round() as i64);
+                (-2..=2).flat_map(move |j| (-2..=2).map(move |i| (x + i, y + j))).filter_map(|(x, y)| {
+                    let x = if self.wraps { x.rem_euclid(self.span() as i64) } else { x };
+                    ((0..self.w as i64).contains(&x) && (0..self.h as i64).contains(&y)).then(|| y as usize * self.w + x as usize)
+                })
+            };
+            let mut k = 0;
+            set.retain(|b| { k += 1; k == 1 || b.iter().all(|&p| nodes(p).any(|i| self.solid(i))) });
+            if set.iter().all(|b| nodes(b[0]).any(|i| all[i])) {
+                set = sym.thinned(set, [(self.w - 1) as f64 / 2.0, (self.h - 1) as f64 / 2.0]);
+            }
+            for &[a, b] in &set {
+                self.rooted_bar(a, b, width);
+            }
+            bars.extend(set);
         }
     }
 
@@ -468,7 +487,8 @@ mod tests {
 
     #[test]
     fn more_material_needs_more_bars() {
-        let bars = |high: f64| brace(&mut field(move |x, y| y <= 5.0 || (x - 30.0).abs() < 0.5 && y < 12.0 || (x - 30.0).abs() < 25.0 && y > 10.0 && y < 10.0 + high)).0;
+        // Off to one side: even bars left and right would hold it all at once.
+        let bars = |high: f64| brace(&mut field(move |x, y| y <= 5.0 || (x - 30.0).abs() < 0.5 && y < 12.0 || (x - 26.0).abs() < 25.0 && y > 10.0 && y < 10.0 + high)).0;
         let n = [6.0, 20.0, 38.0].map(bars);
         assert!(n[0] < n[1] && n[1] < n[2], "{n:?}");
     }

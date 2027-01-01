@@ -51,6 +51,18 @@
     {@render across(98, 94, 95, 'long leg: plus')}
     {@render down(128, 58 - r, 2 * r, '')}
     <text x="134" y="62">Ø {mm(s.led_d)}</text>
+  {:else if id === 'switch' && s.switch_kind === 'slot'}
+    {const k = $derived(Math.min(62 / (s.slot_width + 2 * s.slot_rim), 46 / (s.slot_height + 2 * s.slot_rim)))}
+    {const [w, h, r] = $derived([s.slot_width * k, s.slot_height * k, s.slot_rim * k])}
+    <path class="axis" d="M8 52H124M172 16v72M134 52h76" />
+    <rect x="26" y={52 - h / 2 - r} width="5" height={h + 2 * r} rx="1.5" />
+    <path d="M26 {52 - h * 0.4}l-7 {h * 0.2}v{h * 0.6}h7" />
+    <rect x="31" y={52 - h / 2} width="52" height={h} />
+    <path d="M83 {52 - h / 4}h14M83 {52 + h / 4}h14" />
+    <rect x={172 - w / 2 - r} y={52 - h / 2 - r} width={w + 2 * r} height={h + 2 * r} rx="2" />
+    <rect x={172 - w / 2} y={52 - h / 2} width={w} height={h} class="hidden" />
+    {@render across(31, 92, 66, `room for ${mm(Math.floor(kit.deep))}`)}
+    {@render across(172 - w / 2, 92, w, `${mm(s.slot_width)} × ${mm(s.slot_height)}`)}
   {:else if id === 'switch'}
     {const k = $derived(42 / s.switch_head)}
     {const t = $derived(s.switch_hole * k)}

@@ -12,7 +12,7 @@
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const open = { duration: calm ? 0 : 220 };
   /** Head diameters usual for each hole. */
-  const HEADS: Record<number, number> = { 12: 14, 16: 18, 19: 22, 22: 25 };
+  const HEADS: Record<number, number> = { 6: 10, 12: 14, 16: 18, 19: 22, 22: 25 };
   const least = $derived(studio.base?.least_half ?? 48);
   /** The widest glue tab: a whole side, or a quarter of a round lamp (spec.rs, tab_room). */
   const room = $derived.by(() => {
@@ -118,14 +118,6 @@
   {#if !ceiling}
     <Slider label="Tallest shade" unit=" %" min={60} max={95} show={(v) => v * 100} read={(v) => v / 100} bind:value={s.reach} onchange={change} hint="Of the light's height. Taller reaches further out, where the shadow gets softer." />
   {/if}
-  {#if !ceiling && !s.placement.surround}
-    <Toggle
-      label="Black out the rest"
-      hint="The shade goes on up past the light, so light only leaves through the picture. Posts in the corners, two bridges wide, hold the upper part; you see them as lines on the wall."
-      checked={s.blackout}
-      onpick={(v) => set(() => (s.blackout = v))}
-    />
-  {/if}
   <Slider label="Wall thickness" unit=" mm" step={0.1} min={0.8} max={4} bind:value={s.thickness} onchange={change} />
 </section>
 
@@ -216,7 +208,7 @@
   <p class="note">
     {s.power === 'battery'
       ? `A bought battery holder goes in from behind. No cable on the wall.${s.led_kind === 'star' ? ' Take alkaline cells: rechargeable ones are too weak for the star. It gets dimmer as they empty.' : ''}`
-      : `A USB-C socket at the bottom; the button moves to the ${s.mode === 'corner' ? 'top' : 'side'}. ${s.led_kind === 'star' ? 'The star needs a second resistor, 47 Ω, or it would melt its holder.' : 'The LED needs a resistor.'}`}
+      : `A USB-C socket at the bottom; the switch moves to the ${s.mode === 'corner' ? 'top' : 'side'}. ${s.led_kind === 'star' ? 'The star needs a second resistor, 47 Ω, or it would melt its holder.' : 'The LED needs a resistor.'}`}
   </p>
   {#if s.power === 'usb_c'}
     <div class="group" transition:slide={open}><Socket /></div>
@@ -224,15 +216,32 @@
 </section>
 
 <section>
-  <h3>Push button</h3>
+  <h3>Switch</h3>
   <Choice
-    label="Hole"
+    label="Kind of switch"
     hidden
+    value={s.switch_kind}
+    options={[
+      { value: 'button', label: 'Round' },
+      { value: 'slot', label: 'Rectangular' },
+    ]}
+    onpick={(v) => set(() => (s.switch_kind = v))}
+  />
+  {#if s.switch_kind === 'button'}
+  <Choice
+    label="Hole, mm"
     value={s.switch_hole}
-    options={[12, 16, 19, 22].map((v) => ({ value: v, label: `${v} mm` }))}
+    options={[6, 12, 16, 19, 22].map((v) => ({ value: v, label: `${v}` }))}
     onpick={(v) => set(() => { s.switch_hole = v; s.switch_head = HEADS[v]; })}
   />
+  <Slider label="Diameter of the switch" unit=" mm" step={0.1} min={4} max={22} bind:value={() => s.switch_hole, (v) => { s.switch_head += v - s.switch_hole; s.switch_hole = v; }} onchange={change} hint="Another size? Measure what goes through the hole. Small toggle switches, like those of an RC remote, mostly have 5 or 6 mm." />
   <Slider label="Diameter of its head" unit=" mm" step={0.1} min={s.switch_hole + 0.5} max={s.switch_hole + 8} bind:value={s.switch_head} onchange={change} hint="Measure yours: the shade leaves an opening of this size." />
+  {:else}
+    <p class="note">For a switch that is pushed into the wall and clicks in, such as a rocker switch. Measure yours: they differ a little from maker to maker.</p>
+    <Slider label="Width of the cutout" unit=" mm" step={0.1} min={4} max={30} bind:value={s.slot_width} onchange={change} hint="Of the part that goes into the wall. A little play is added." />
+    <Slider label="Height of the cutout" unit=" mm" step={0.1} min={3} max={22} bind:value={s.slot_height} onchange={change} />
+    <Slider label="Its edge stands over by" unit=" mm" step={0.1} min={0.3} max={4} bind:value={s.slot_rim} onchange={change} hint="On each side. The shade leaves room for it." />
+  {/if}
 </section>
 
 <section>

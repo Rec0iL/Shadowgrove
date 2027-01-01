@@ -11,6 +11,9 @@ const SHADOW_SIZE = 1536;
 const RAYS = 160;
 const RAYS_PER_FRAME = 8;
 const GAP = 6;
+/** The switch: its rim and what is pressed, scaled to its size. */
+const BUTTON = [new THREE.CylinderGeometry(1, 1.04, 1, 48), new THREE.CylinderGeometry(0.66, 0.68, 1, 48)];
+const SLOT = [new THREE.BoxGeometry(2, 1, 2), new THREE.BoxGeometry(1.56, 1, 1.4)];
 /** Height of the buttons along the upper edge, px. */
 const BAR = 64;
 
@@ -379,9 +382,9 @@ export class Room {
     this.halo = halo();
 
     const steel = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, metalness: 0.55, roughness: 0.32 });
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.04, 1, 48), steel);
+    const ring = new THREE.Mesh(BUTTON[0], steel);
     ring.name = 'ring';
-    this.knob = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.68, 1, 48), steel);
+    this.knob = new THREE.Mesh(BUTTON[1], steel);
     this.button.add(ring, this.knob);
 
     this.table = new THREE.Mesh(
@@ -720,11 +723,14 @@ export class Room {
   }
 
   private placeButton(b: Built) {
-    const r = b.spec.switch_head / 2;
+    const s = b.spec;
+    const slot = s.switch_kind === 'slot';
+    const [x, z] = slot ? [s.slot_width / 2 + s.slot_rim, s.slot_height / 2 + s.slot_rim] : [s.switch_head / 2, s.switch_head / 2];
     const [ring, knob] = this.button.children as THREE.Mesh[];
-    ring.scale.set(r, 1.8, r);
+    [ring.geometry, knob.geometry] = slot ? SLOT : BUTTON;
+    ring.scale.set(x, 1.8, z);
     ring.position.y = 0.9;
-    knob.scale.set(r, 4, r);
+    knob.scale.set(x, 4, z);
     this.button.position.set(Math.cos(b.switch.angle) * b.switch.from, Math.sin(b.switch.angle) * b.switch.from, b.switch.z);
     this.button.rotation.z = b.switch.angle - Math.PI / 2;
   }

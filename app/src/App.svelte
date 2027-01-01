@@ -303,7 +303,7 @@
   </div>
 
   <div class="foot">
-    <button class="pill" disabled={!studio.shade || !studio.base} onclick={() => (building = true)}><Icon name="build" />How to build</button>
+    <button class="pill main" disabled={!studio.shade || !studio.base} onclick={() => (building = true)}><Icon name="build" />How to build</button>
     <a class="pill kofi" href="https://ko-fi.com/rec0il" target="_blank" rel="noopener" title="Support Shadowgrove on Ko-fi"><Icon name="cup" /><span>Support on Ko-fi</span></a>
     {#if LEGAL}<button class="pill" lang="de" onclick={() => (imprint = true)}>Impressum</button>{/if}
   </div>
@@ -404,6 +404,8 @@
     transform: scale(0.92);
   }
   .scroll {
+    /* Holds the hidden inputs: else they stay behind when it scrolls, and a click slides the sidebar away. */
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow: hidden auto;
@@ -527,6 +529,14 @@
   }
   .pill:hover:not(:disabled) {
     color: var(--text);
+  }
+  .pill.main,
+  .pill.main:hover:not(:disabled) {
+    background: var(--facets);
+    color: var(--on-key);
+  }
+  .pill.main:hover:not(:disabled) {
+    filter: brightness(1.07);
   }
   .toast {
     position: absolute;

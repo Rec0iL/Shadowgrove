@@ -192,7 +192,7 @@ pub fn kit(s: &Spec) -> Kit {
     let sag = |half: f64| if s.round() { b - (b * b - half * half).sqrt() } else { 0.0 };
     let y = BAY_FROM + BAY_WALL;
     let battery = s.power == Power::Battery;
-    let switch_wall = FLOOR + sag(s.switch_head.max(s.nut()) / 2.0 + 0.8);
+    let switch_wall = FLOOR + sag(s.switch_room()[0] / 2.0 + 0.8);
     let bay = if s.cornered() {
         [[corner::BAY_IN, -BAY[0] / 2.0, 0.0], [corner::BAY_IN + BAY[1], BAY[0] / 2.0, BAY[2]]]
     } else {
@@ -224,7 +224,9 @@ pub fn least_half(s: &Spec) -> f64 {
     }
     let play = 1.5;
     // The switch's body and wires need the depth in front of the stem.
-    let switch = STEM + 2.5 + s.switch_hole * 1.9 + 10.0 + FLOOR;
+    let deep = STEM + 2.5 + s.switch_deep() + FLOOR;
+    // A wide one needs a side it fits on.
+    let switch = if s.round() { deep } else { deep.max((s.switch_room()[0] / 2.0 + 3.0) / s.half_angle().tan()) };
     if s.power == Power::UsbC {
         return switch.max(42.0) + play;
     }
@@ -266,6 +268,16 @@ pub(crate) fn towards(s: Solid, angle: f64) -> Solid {
 /// A lying cylinder along x.
 pub(crate) fn bore(x0: f64, x1: f64, z: f64, r: f64) -> Solid {
     Solid::cylinder(x1 - x0, r, r, SEG).rotate(0.0, 90.0, 0.0).translate(Vec3::new(x0, 0.0, z))
+}
+
+/// What the switch goes through, in the wall towards +x.
+pub(crate) fn switch_hole(s: &Spec, x0: f64, x1: f64) -> Solid {
+    let (z, play) = (s.switch_z(), s.clearance);
+    if !s.slotted() {
+        return bore(x0, x1, z, (s.switch_hole + play) / 2.0);
+    }
+    let [w, h] = [s.slot_width, s.slot_height].map(|v| (v + play) / 2.0);
+    cuboid([x0, -w, z - h], [x1, w, z + h])
 }
 
 pub(crate) fn all(parts: Vec<Solid>) -> Solid {
@@ -345,14 +357,14 @@ fn tray(s: &Spec) -> Solid {
 
     // The switch. A round wall gets a flat on both sides for head and nut.
     let (a, z) = (s.switch_angle(), s.switch_z());
-    let seat = s.switch_head.max(s.nut()) / 2.0 + 0.8;
+    let seat = s.switch_room()[0] / 2.0 + 0.8;
     let sag = if s.round() { b - (b * b - seat * seat).sqrt() } else { 0.0 };
     if s.round() {
         let block = cuboid([b - FLOOR - sag, -seat, FLOOR - 0.1], [b, seat, top]);
         add.push(towards(block, a).intersection(&s.slab(b, 0.0, top)));
-        cut.push(towards(cuboid([b - sag, -seat, z - s.switch_head / 2.0 - 0.6], [b + 2.0, seat, top + 1.0]), a));
+        cut.push(towards(cuboid([b - sag, -seat, z - s.switch_face()[1] / 2.0 - 0.6], [b + 2.0, seat, top + 1.0]), a));
     }
-    cut.push(towards(bore(b - FLOOR - sag - 2.0, b + 2.0, z, (s.switch_hole + s.clearance) / 2.0), a));
+    cut.push(towards(switch_hole(s, b - FLOOR - sag - 2.0, b + 2.0), a));
 
     // Two holes to hang it on screws: in at the bottom, held at the top.
     let [x, _] = s.hook();
@@ -436,7 +448,7 @@ fn cover(s: &Spec) -> Solid {
     }
     // Room for what sits in the walls.
     let gap = |half: f64| cuboid([b - 14.0, -half, top - COVER - 5.0], [b + 1.0, half, top - COVER]);
-    cut.push(towards(gap(s.nut().max(s.switch_head) / 2.0 + 1.5), s.switch_angle()));
+    cut.push(towards(gap(s.switch_room()[0] / 2.0 + 1.5), s.switch_angle()));
     if s.power == Power::UsbC {
         cut.push(towards(gap(s.usb_half() + 1.5), -FRAC_PI_2));
     }
@@ -535,11 +547,12 @@ fn housing(s: &Spec) -> Solid {
     let ring = s.slab(d + 0.1, h - ledge - 1.0, h) - all(vec![funnel, s.slab(d - ledge, h - 1.1, h + 1.0)]);
     let body = all(vec![s.slab(d + t, 0.0, h + t) - s.slab(d, -1.0, h + t + 1.0), ring]);
     let z = s.switch_z();
-    let r = s.switch_head / 2.0 + 0.9;
-    let mut cut = vec![
-        towards(bore(d - 3.0, d + t + 3.0, z, r), s.switch_angle()),
-        towards(cuboid([d - 3.0, -r, -1.0], [d + t + 3.0, r, z]), s.switch_angle()),
-    ];
+    let [r, up] = s.switch_face().map(|v| v / 2.0 + 0.9);
+    let straight = if s.slotted() { z + up } else { z };
+    let mut cut = vec![towards(cuboid([d - 3.0, -r, -1.0], [d + t + 3.0, r, straight]), s.switch_angle())];
+    if !s.slotted() {
+        cut.push(towards(bore(d - 3.0, d + t + 3.0, z, r), s.switch_angle()));
+    }
     if s.power == Power::UsbC {
         cut.push(towards(bore(d - 3.0, d + t + 3.0, s.usb_z(), 7.0), -FRAC_PI_2));
         cut.push(towards(cuboid([d - 3.0, -7.0, -1.0], [d + t + 3.0, 7.0, s.usb_z()]), -FRAC_PI_2));
@@ -597,14 +610,26 @@ fn arms(s: &Spec) -> f64 {
 const STAR_FRONT: f64 = 3.0;
 const STAR_BACK: f64 = 4.6;
 
+/// The stem's wires come out at the front of its foot, down a ramp: the bore is filled below an arc
+/// that starts along its back and ends at the window's lower edge.
+fn stem(s: &Spec, foot: f64, end: f64) -> Solid {
+    let (low, top) = (foot + 9.5, foot + 25.5);
+    // A corner's cover lies lower.
+    let window = cuboid([-2.0, -STEM - 1.0, foot], [2.0, 0.0, foot + if s.cornered() { 16.0 } else { 19.0 }]);
+    let (wide, high) = (STEM + STEM_BORE, top - low);
+    let r = (wide * wide + high * high) / (2.0 * wide);
+    let arc = Solid::cylinder(2.0 * STEM, r, r, 4 * SEG).rotate(0.0, 90.0, 0.0).translate(Vec3::new(-STEM, STEM_BORE - r, top));
+    let ramp = cuboid([-STEM, -STEM - 2.0, foot - 2.0], [STEM, STEM, top]) - arc;
+    rod([0.0; 2], foot, end, STEM, STEM) - (rod([0.0; 2], foot - 1.0, end + 1.0, STEM_BORE, STEM_BORE) + window - ramp)
+}
+
 /// Stem and holder: the LED's chip ends up on the axis at the light's height.
 fn light(s: &Spec) -> Vec<Part> {
     let h = s.led_height;
     let up = s.mode == Mode::Ceiling;
     let end = stem_end(s);
     let foot = s.foot();
-    let stem = tube(foot, end, STEM, STEM_BORE)
-        - cuboid([-2.0, -STEM - 1.0, foot + 9.5], [2.0, 0.0, foot + 16.0]);
+    let stem = stem(s, foot, end);
     let fit = STEM + s.clearance / 2.0;
     let led = (s.led_d + s.clearance) / 2.0;
     let mut parts = vec![part("Stem", "stem", Group::Base, stem, IDENTITY)];
@@ -766,7 +791,8 @@ fn bulb_sign() -> Vec<Solid> {
 /// A small plate to find out which play and which bridge width this printer needs.
 pub fn test_print(s: &Spec) -> Part {
     let led = if s.star() { STAR } else { s.led_d };
-    let pitch = (s.switch_hole.max(led) + 5.0).max(16.0);
+    let switch = if s.slotted() { [s.slot_width, s.slot_height] } else { [s.switch_hole; 2] };
+    let pitch = (switch[0].max(led) + 5.0).max(16.0);
     let w = (SIGN + pitch * 4.0 + 2.0).max(78.0);
     // A row each for switch, magnet and LED, as high as its holes or its sign.
     let mut y = 2.0;
@@ -775,7 +801,7 @@ pub fn test_print(s: &Spec) -> Part {
         y += high;
         y - high / 2.0
     };
-    let rows = [(s.switch_hole, row(s.switch_hole)), (s.magnet_d, row(s.magnet_d)), (led, row(led))];
+    let rows = [(switch[1], row(switch[1])), (s.magnet_d, row(s.magnet_d)), (led, row(led))];
     let (dots, row3) = (y + 1.5, y + 4.0);
     let deep = row3 + 18.0;
     let carved = |sign: Vec<Solid>, y: f64| all(sign).translate(Vec3::new(1.5 + SIGN / 2.0, y, COVER));
@@ -786,7 +812,12 @@ pub fn test_print(s: &Spec) -> Part {
             // Only the magnet's hole has a floor, as in the lamp.
             let from = if i == 1 { COVER - s.magnet_h - 0.2 } else { -1.0 };
             let r = (d + play) / 2.0;
-            cut.push(rod([x, y], from, COVER + 1.0, r, r));
+            cut.push(if i == 0 && s.slotted() {
+                let w = (switch[0] + play) / 2.0;
+                cuboid([x - w, y - r, from], [x + w, y + r, COVER + 1.0])
+            } else {
+                rod([x, y], from, COVER + 1.0, r, r)
+            });
         }
         for d in 0..=k {
             let x = x + (d as f64 - k as f64 / 2.0) * 2.2;

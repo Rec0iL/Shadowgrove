@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::mesh::TriMesh;
 use crate::picture::{Picture, Placed};
 use crate::raster::{Field, Ties};
+use crate::symmetry::Symmetry;
 use crate::spec::{Layout, Mode, OVER, Power, Spec};
 use crate::trace::{outlines, strip};
 use crate::{Group, Part};
@@ -113,24 +114,27 @@ impl<'a> Shade<'a> {
         (self.s.led_height * self.s.reach).max(self.s.strip() + 2.0)
     }
 
-    /// Openings the switch and the USB plug need at the shade's lower edge: middle, half width,
-    /// top of the straight part.
-    fn notches(&self) -> Vec<(f64, f64, f64)> {
+    /// Openings the switch and the USB plug need at the shade's lower edge: middle, half width, top,
+    /// radius of the upper corners.
+    fn notches(&self) -> Vec<(f64, f64, f64, f64)> {
         let s = self.s;
+        let [half, up] = s.switch_face().map(|v| v / 2.0 + 0.9);
+        let (top, corner) = (s.switch_z() + up, if s.slotted() { 1.0 } else { half });
+        let plug = s.usb_z() + 7.0;
         if s.cornered() {
             // Both in the tips: where the shade begins, half way round and where it ends.
             let tip = |up: bool| if up { vec![0.5] } else { vec![0.0, 1.0] };
-            let at = |up: bool, r: f64, z: f64| tip(up).into_iter().map(move |t| (t * self.around(), r, z));
+            let at = |up: bool, r: f64, top: f64, corner: f64| tip(up).into_iter().map(move |t| (t * self.around(), r, top, corner));
             let usb = s.power == Power::UsbC;
-            let plug = usb.then(|| at(false, 7.0, s.usb_z())).into_iter().flatten();
-            return at(usb, s.switch_head / 2.0 + 0.9, s.switch_z()).chain(plug).collect();
+            let plug = usb.then(|| at(false, 7.0, plug, 7.0)).into_iter().flatten();
+            return at(usb, half, top, corner).chain(plug).collect();
         }
         let at = |k: u32, angle: f64| {
             if s.round() { (angle - FRAC_PI_2).rem_euclid(TAU) * s.half } else { (f64::from(k) + 0.5) * self.side() }
         };
-        let mut n = vec![(at(s.switch_side(), s.switch_angle()), s.switch_head / 2.0 + 0.9, s.switch_z())];
+        let mut n = vec![(at(s.switch_side(), s.switch_angle()), half, top, corner)];
         if s.power == Power::UsbC {
-            n.push((at(0, -FRAC_PI_2), 7.0, s.usb_z()));
+            n.push((at(0, -FRAC_PI_2), 7.0, plug, 7.0));
         }
         n
     }
@@ -159,8 +163,9 @@ impl<'a> Shade<'a> {
         let s = self.s;
         let strip = s.strip();
         // A shade in one piece has a column in every corner.
-        let sides = if wraps { s.sides.max(1) as usize } else { 1 };
-        let nu = ((to - from) / sides as f64 / s.cell).round().max(8.0) as usize * sides;
+        // A round one is turned by whole columns for the usual regular pictures.
+        let (sides, least) = if !wraps { (1, 8.0) } else if s.round() { (60, 1.0) } else { (s.sides as usize, 8.0) };
+        let nu = ((to - from) / sides as f64 / s.cell).round().max(least) as usize * sides;
         let limit = self.limit();
         let high = if s.blacked_out() { s.led_height + OVER } else { limit };
         let nv = ((high / s.cell).ceil() as usize).max(8);
@@ -213,10 +218,10 @@ impl<'a> Shade<'a> {
     }
 
     fn cut_notches(&self, f: &mut Field, from: f64) {
-        for (u, r, z) in self.notches() {
+        for (u, r, top, corner) in self.notches() {
             let mid = (u - from) / f.dx;
-            for j in 0..((z + r) / f.dy) as usize + 2 {
-                let up = j as f64 * f.dy - z;
+            for j in 0..(top / f.dy) as usize + 2 {
+                let up = j as f64 * f.dy - (top - corner);
                 // Beyond the opening nothing changes.
                 let reach = r * self.s.wide() / f.dx + 1.0;
                 for i in (mid - reach).max(0.0) as usize..((mid + reach).max(0.0) as usize + 1).min(f.w) {
@@ -227,7 +232,7 @@ impl<'a> Shade<'a> {
                         side /= self.s.wide();
                         up += side.abs();
                     }
-                    let d = side.hypot(up.max(0.0)) - r;
+                    let d = (side.abs() - (r - corner)).max(0.0).hypot(up.max(0.0)) - corner;
                     let v = &mut f.v[j.min(f.h - 1) * f.w + i];
                     *v = v.min((0.5 + d / f.dx).clamp(0.0, 1.0) as f32);
                 }
@@ -241,11 +246,9 @@ impl<'a> Shade<'a> {
         self.s.bridge_width * self.s.wide()
     }
 
-    /// Thin lines thickened, loose bits tied. What still hangs loose comes back as its own field.
-    fn settle(&self, f: &mut Field, anchored: impl Fn(usize) -> bool + Copy) -> (Ties, Option<Field>) {
-        f.thicken(self.s.min_width * self.s.wide());
-        f.close_seam();
-        let ties = f.tie(anchored, CRUMB, self.s.bridges.then_some(self.bar()));
+    /// Loose bits tied. What still hangs loose comes back as its own field.
+    fn settle(&self, f: &mut Field, anchored: impl Fn(usize) -> bool + Copy, side: usize, whole: bool) -> (Ties, Option<Field>) {
+        let ties = f.tie(anchored, CRUMB, self.s.bridges.then_some((self.bar(), side, whole)));
         if ties.loose == 0 {
             return (ties, None);
         }
@@ -261,6 +264,28 @@ impl<'a> Shade<'a> {
             }
         }
         (ties, Some(loose))
+    }
+
+    /// Thin lines thickened, and a regular picture made exactly that. `sides`: one, or all to be glued.
+    fn firm(&self, sides: &mut [Field], side: usize) {
+        for f in &mut *sides {
+            f.thicken(self.s.min_width * self.s.wide());
+            f.close_seam();
+        }
+        if !self.s.bridges {
+            return;
+        }
+        if let [f] = sides {
+            Symmetry::of(f, side).even(f);
+            return;
+        }
+        let mut all = Field::joined(&sides.iter().collect::<Vec<_>>());
+        Symmetry::of(&all, side).even(&mut all);
+        for (k, f) in sides.iter_mut().enumerate() {
+            let n = f.w - 1;
+            f.h = all.h;
+            f.v = all.v.chunks_exact(all.w).flat_map(|row| &row[k * n..=(k + 1) * n]).copied().collect();
+        }
     }
 
     fn folds(&self) -> Folds {
@@ -337,20 +362,29 @@ impl<'a> Shade<'a> {
         let whole = s.standing();
         // Each side is printed in one piece; what it carries is then weighed on the glued shade.
         let mut sides: Vec<(Field, Ties, Option<Field>)> = Vec::new();
-        for &(from, to) in &pieces {
-            let mut f = self.band(from, to, whole);
-            let (w, held) = (f.w, self.held(&f));
-            let (ties, loose) = self.settle(&mut f, |i| held(i / w));
-            sides.push((f, ties, loose));
+        let mut fields: Vec<Field> = pieces.iter().map(|&(from, to)| self.band(from, to, whole)).collect();
+        let side = (fields[0].w - 1) / if whole { s.sides.max(1) as usize } else { 1 };
+        self.firm(&mut fields, side);
+        for (k, before) in fields.iter().enumerate() {
+            // A side like an earlier one, or like its mirror image, gets the same bars.
+            let like = fields[..k].iter().zip(&sides).find_map(|(f, done): (_, &(Field, Ties, Option<Field>))| {
+                if f.is_like(before) { Some(done.clone()) } else { f.mirrored().is_like(before).then(|| (done.0.mirrored(), done.1.mirrored(&done.0), done.2.as_ref().map(Field::mirrored))) }
+            });
+            sides.push(like.unwrap_or_else(|| {
+                let (mut f, held) = (before.clone(), self.held(before));
+                let (ties, loose) = self.settle(&mut f, |i| held(i / before.w), side, whole);
+                (f, ties, loose)
+            }));
         }
         if s.bridges && s.braces {
             let mut all = Field::joined(&sides.iter().map(|x| &x.0).collect::<Vec<_>>());
-            let (w, side, held) = (all.w, sides[0].0.w - 1, self.held(&all));
+            let (w, panel, held) = (all.w, sides[0].0.w - 1, self.held(&all));
+            let side = (w - 1) / s.sides.max(1) as usize;
             let (bars, weak) = all.brace(|i| held(i / w), side, self.bar(), s.thickness, whole, s.load);
             (report.braces, report.weak) = (bars.len(), weak);
             for bar in bars {
-                let k = (bar[0][0].min(bar[1][0]) as usize / side).min(sides.len() - 1);
-                let [a, b] = bar.map(|p| [p[0] - (k * side) as f64, p[1]]);
+                let k = (bar[0][0].min(bar[1][0]).max(0.0) as usize / panel).min(sides.len() - 1);
+                let [a, b] = bar.map(|p| [p[0] - (k * panel) as f64, p[1]]);
                 let (f, ties, _) = &mut sides[k];
                 f.rooted_bar(a, b, self.bar());
                 ties.bars.push([a, b].map(|p| [p[0] * f.dx, p[1] * f.dy]));
@@ -362,7 +396,9 @@ impl<'a> Shade<'a> {
             report.islands += ties.islands;
             report.loose += ties.loose;
             report.crumbs += ties.crumbs;
-            report.bridges.extend(ties.bars.iter().map(|b| b.map(|p| self.bend(&folds, [p[0] + from, p[1], 0.5]))));
+            // Bars over the seam end on the other side of it.
+            let u = |x: f64| if whole { x.rem_euclid(around) } else { x + from };
+            report.bridges.extend(ties.bars.iter().map(|b| b.map(|p| self.bend(&folds, [u(p[0]), p[1], 0.5]))));
             self.cut_notches(&mut f, from);
             f.close_seam();
             let mesh = self.solid(&f, from, whole);
@@ -412,7 +448,8 @@ impl<'a> Shade<'a> {
         let v = (0..w * w).map(|i| if past[i] > -RIM { 1.0 } else { ink(i) as f32 }).collect();
         let mut f = Field { w, h: w, dx: d, dy: d, v, wraps: false };
         let rim = |i: usize| past[i] > -RIM;
-        let (mut ties, loose) = self.settle(&mut f, rim);
+        self.firm(std::slice::from_mut(&mut f), w);
+        let (mut ties, loose) = self.settle(&mut f, rim, w, false);
         if s.bridges && s.braces {
             let (bars, weak) = f.brace(rim, w, s.bridge_width, s.thickness, false, s.load);
             (report.braces, report.weak) = (bars.len(), weak);

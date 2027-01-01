@@ -437,8 +437,15 @@ export class Bench {
       pin.position.y = y;
       return pin;
     });
-    this.knob = group(rod(head * 0.66, 0, 4.5, steel));
-    const button = group(rod(head, 0, 1.8, steel), this.knob, rod(r - 0.15, -12, 0, steel), rod(r - 1, -18, -12, black), ...pins);
+    const slot = s.switch_kind === 'slot';
+    // Seen along the wall it looks out of: its height runs along x.
+    const [high, wide, rim] = [s.slot_height / 2, s.slot_width / 2, s.slot_rim];
+    const brick = (x: number, y: number, z0: number, z1: number, m: THREE.Material) => box([-x, -y, z0], [x, y, z1], m);
+    this.knob = group(slot ? brick(high * 0.8, wide * 0.84, 0, 4, steel) : rod(head * 0.66, 0, 4.5, steel));
+    const body = slot
+      ? [brick(high + rim, wide + rim, 0, 1.8, black), brick(high - 0.1, wide - 0.1, -17, 0, black)]
+      : [rod(head, 0, 1.8, steel), rod(r - 0.15, -12, 0, steel), rod(r - 1, -18, -12, black)];
+    const button = group(...body, this.knob, ...pins);
     button.position.x = face;
     this.put('button', lie(button));
     const hole = new THREE.Path().absarc(0, 0, r - 0.1, 0, 2 * Math.PI);
@@ -446,6 +453,7 @@ export class Bench {
     hex.holes.push(hole);
     const nut = new THREE.Mesh(new THREE.ExtrudeGeometry(hex, { depth: 2.4, bevelEnabled: false, curveSegments: 24 }).translate(0, 0, -2.4), steel);
     nut.position.x = b.from - k.switch_wall;
+    nut.visible = !slot; // a switch that is pushed in holds by itself
     this.put('nut', lie(nut));
     for (const n of ['button', 'nut']) this.things.get(n)![0].children[0].position.z = b.z;
 
@@ -538,8 +546,8 @@ export class Bench {
         return [...from, ...(star ? [at(9, h - 9.6), at(2.3, h - 12.6)] : [at(12.5, h - 11.6, 1.6), at(7, h - 12, 1.5), at(2.3, h - 12.6, 0.3)])];
       };
       const points = [...down(), at(1.6, k.stem - 1)];
-      // Out through the window at the stem's foot, 4 mm wide for both.
-      points.push(new THREE.Vector3(x, 0, k.foot + 21), new THREE.Vector3(x * 0.9, -1.5, k.foot + 14), new THREE.Vector3(x * 0.9, -5.5, k.foot + 12.6), this.leadEnd(i));
+      // Down the ramp in the stem's foot and out through its window, 4 mm wide for both.
+      points.push(new THREE.Vector3(x, 1.2, k.foot + 22), new THREE.Vector3(x * 0.9, -1, k.foot + 15), new THREE.Vector3(x * 0.9, -5.5, k.foot + 11.2), this.leadEnd(i));
       return tube(points, this.wireStuff[i]);
     });
     this.put('leads', group(...this.leads));

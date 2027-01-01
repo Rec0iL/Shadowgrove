@@ -133,7 +133,11 @@ pub fn needs(s: &Spec) -> Vec<Need> {
     } else {
         add("led", 1, format!("Wide-angle LED, {:.0} mm", s.led_d), "\"Straw hat\" type, 120 degrees or more, warm white, clear and not frosted. A normal narrow LED does not light the shade. The smaller its yellow spot, the sharper the shadow.".into());
     }
-    add("switch", 1, format!("Push button for a {:.0} mm hole", s.switch_hole), format!("Latching: it stays on when pressed. Head up to {:.0} mm wide; with its wires it has {:.0} mm of room inside.", s.switch_head, kit.deep.floor()));
+    if s.slotted() {
+        add("switch", 1, format!("Push-in switch for a {} mm cutout", s.switch_size()), format!("A rocker switch, for instance: it stays on and clicks into a wall {:.1} mm thick. Its edge stands over by {:.1} mm at most; with its wires it has {:.0} mm of room inside.", kit.floor, s.slot_rim, kit.deep.floor()));
+    } else {
+        add("switch", 1, format!("Push button for a {} mm hole", s.switch_size()), format!("Latching: it stays on when pressed. Head up to {:.0} mm wide; with its wires it has {:.0} mm of room inside.", s.switch_head, kit.deep.floor()));
+    }
     if s.tubed() {
         add("tube", 1, format!("Clear tube, {} x {} mm, {} mm long", s.tube_outer, s.tube_inner, s.tube_length), "Outside and inside diameter. Acrylic, or any other clear, colourless tube, with both ends cut square. Scratches show in the shadow.".into());
     }
@@ -194,7 +198,11 @@ pub fn steps(s: &Spec, inlay: bool) -> Vec<Step> {
     if s.cornered() {
         add("halves", "Glue the base together", "Glue on the walls along the fold: the pegs of the right half go into the holes of the left one. Hold it in a corner of the room or a box while it dries, so that it gets a right angle.");
     }
-    add("switch", "Fit the push button", "Push it into the base from outside and screw its nut on from inside.");
+    if s.slotted() {
+        add("switch", "Fit the switch", "Push it into the base from outside until it clicks. If it does not hold, fix it from inside with a little glue.");
+    } else {
+        add("switch", "Fit the push button", "Push it into the base from outside and screw its nut on from inside.");
+    }
     if battery {
         add("power", "Fit the battery holder", "Push it into its box from behind. Its wires go through the slot into the base.");
     } else {
@@ -231,9 +239,9 @@ pub fn steps(s: &Spec, inlay: bool) -> Vec<Step> {
     let place = if s.cornered() { "in front of" } else { "beside" };
     let (plus, minus) = if s.star() { ("the wire from +", "wire from -") } else { ("the long leg", "short leg") };
     add("wire", "Solder and test", &if battery {
-        format!("With the stem still {place} the base: battery plus to the button, button to {plus}, {minus} to battery minus. Insulate every joint. Then press the button: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again.")
+        format!("With the stem still {place} the base: battery plus to the switch, switch to {plus}, {minus} to battery minus. Insulate every joint. Then switch it on: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again.")
     } else {
-        format!("With the stem still {place} the base: socket plus to the resistor, resistor to the button, button to {plus}, {minus} to socket minus. Insulate every joint, then plug it in and press the button: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again and unplug it.")
+        format!("With the stem still {place} the base: socket plus to the resistor, resistor to the switch, switch to {plus}, {minus} to socket minus. Insulate every joint, then plug it in and switch it on: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again and unplug it.")
     });
     add("close", "Close the base", if s.cornered() {
         "Put the stem into its seat in the fold, its window down, tuck the wires in. The light does not fit through the cover: slide a half in from each side, along its wall up to the stem, and press it down."
@@ -326,8 +334,8 @@ pub fn assembly(s: &Spec, parts: &[&Part]) -> String {
 pub fn test_note(s: &Spec) -> String {
     let list = |v: &[f64]| v.iter().map(|x| format!("{x:.1}")).collect::<Vec<_>>().join(", ");
     format!(
-        "# Test print\n\n- The sign beside each row says what to try there: the push button ({:.0} mm), a magnet, the LED. The columns with 1 to 4 dots have {} mm play. Enter the play that fits.\n- The bars in the window are {} mm wide, narrow to wide. Take the narrowest that printed cleanly as bridge width.\n- Hold the window between LED and wall, as far from the LED as the shade will be: a bar you cannot see in the shadow makes an invisible bridge.\n",
-        s.switch_hole, list(&base::TEST_PLAY), list(&base::TEST_BARS)
+        "# Test print\n\n- The sign beside each row says what to try there: the switch ({} mm), a magnet, the LED. The columns with 1 to 4 dots have {} mm play. Enter the play that fits.\n- The bars in the window are {} mm wide, narrow to wide. Take the narrowest that printed cleanly as bridge width.\n- Hold the window between LED and wall, as far from the LED as the shade will be: a bar you cannot see in the shadow makes an invisible bridge.\n",
+        s.switch_size(), list(&base::TEST_PLAY), list(&base::TEST_BARS)
     )
 }
 

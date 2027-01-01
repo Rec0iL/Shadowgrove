@@ -18,23 +18,33 @@ fn solid(p: &Part) -> Solid {
 
 fn check(mode: Mode, sides: u32) {
     for power in [Power::Battery, Power::UsbC] {
-        for (hole, head) in [(12.0, 14.0), (19.0, 22.0)] {
+        for (width, height, rim) in [(19.0, 13.0, 1.2), (4.0, 3.0, 0.3), (30.0, 22.0, 4.0), (6.0, 22.0, 1.0)] {
+            let s = Spec { mode, sides, power, switch_kind: SwitchKind::Slot, slot_width: width, slot_height: height, slot_rim: rim, half: 1.0, cell: 0.4, led_height: 60.0, ..Default::default() };
+            whole(s, &format!("{mode:?} {sides} {power:?} {width} x {height}"));
+        }
+        for (hole, head) in [(12.0, 14.0), (19.0, 22.0), (4.0, 4.5), (8.3, 10.5), (22.0, 34.0)] {
             let s = Spec { mode, sides, power, clear_tube: hole > 12.0, switch_hole: hole, switch_head: head, half: 1.0, cell: 0.4, led_height: 60.0, ..Default::default() };
-            let (s, notes) = s.sanitized();
-            assert!(!notes.is_empty(), "a shade too small for the base is widened");
-            let what = format!("{mode:?} {sides} {power:?} {hole}");
-            let pic = make(&Pattern { kind: Kind::Mandala, seed: 1, detail: 0.2 });
-            let mut parts = base::build(&s, &pic);
-            parts.extend(build_shade(&s, &pic).0);
-            for p in &parts {
-                assert!(p.mesh.is_closed(), "{what}: {} is not watertight", p.name);
-                assert_eq!(solid(p).decompose().len(), 1, "{what}: {} is in several pieces", p.name);
-                let size = p.size();
-                assert!(Part::fits(size, s.bed), "{what}: {} is {size:?}", p.name);
-            }
-            apart(&parts, &what);
+            whole(s, &format!("{mode:?} {sides} {power:?} {hole}"));
         }
     }
+}
+
+/// Every part is one closed solid that fits the printer and stays clear of the others.
+fn whole(s: Spec, what: &str) {
+    let (s, notes) = s.sanitized();
+    assert!(!notes.is_empty(), "a shade too small for the base is widened");
+    let pic = make(&Pattern { kind: Kind::Mandala, seed: 1, detail: 0.2 });
+    let mut parts = base::build(&s, &pic);
+    parts.extend(build_shade(&s, &pic).0);
+    for p in &parts {
+        assert!(p.mesh.is_closed(), "{what}: {} is not watertight", p.name);
+        assert_eq!(solid(p).decompose().len(), 1, "{what}: {} is in several pieces", p.name);
+        let size = p.size();
+        assert!(Part::fits(size, s.bed), "{what}: {} is {size:?}", p.name);
+    }
+    apart(&parts, what);
+    let deep = base::kit(&s).deep;
+    assert!(deep >= 24.0, "{what}: {deep:.1} mm behind the switch");
 }
 
 /// Nothing sits where something else is.
@@ -154,6 +164,35 @@ fn a_clear_tube_holds_the_light() {
     }
     let up = Spec { clear_tube: true, mode: Mode::Ceiling, ..Default::default() }.sanitized().0;
     assert!(base::kit(&up).tube.is_none() && export::needs(&up).iter().all(|n| n.id != "tube"));
+}
+
+#[test]
+fn wires_slide_out_of_the_stem() {
+    for mode in [Mode::Wall, Mode::Corner, Mode::Ceiling] {
+        for led_height in [1.0, 200.0] {
+            let s = Spec { mode, led_height, ..Default::default() }.sanitized().0;
+            let parts = base::build(&s, &Picture::from_bytes(1, 1, &[0]).unwrap());
+            let stem = solid(parts.iter().find(|p| p.file == "stem").unwrap());
+            let (foot, end) = (base::kit(&s).foot, base::kit(&s).stem);
+            // How high the floor is at `y`, seen from the top of the bore.
+            let floor = |y: f64| {
+                let post = Solid::cube(Vec3::new(0.2, 0.02, end - foot), true).translate(Vec3::new(0.0, y, (foot + end) / 2.0));
+                stem.intersection(&post).volume() / 0.004
+            };
+            // From the back of the bore it only goes down, and by enough to slide, as far as the edge.
+            let way: Vec<f64> = (0..16).map(|k| floor(3.1 - 0.4 * f64::from(k))).collect();
+            assert!(way.windows(2).all(|w| w[0] - w[1] > 0.4 * 0.6), "{mode:?} {led_height}: {way:.1?}");
+            // Two wires, side by side and bent, go through: a ball of 3 mm gets from the bore into the open.
+            let ball = |y: f64, z: f64| stem.intersection(&Solid::sphere(1.5, 32).translate(Vec3::new(0.0, y, foot + z))).volume();
+            let centre = 3.2 - (8.2f64.powi(2) + 16.0f64.powi(2)) / 16.4;
+            for k in 0..=12 {
+                // Along the ramp, 1.6 mm off it.
+                let a = f64::from(k) * 4.4f64.to_radians();
+                let r = 3.2 - centre - 1.6;
+                assert!(ball(centre + r * a.cos(), 25.5 - r * a.sin()) < 1e-3, "{mode:?}: stuck at step {k}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -364,8 +403,10 @@ shapes!(wall_round Wall 0, wall_3 Wall 3, wall_4 Wall 4, wall_5 Wall 5, wall_6 W
 
 #[test]
 fn test_print_is_one_solid() {
-    for (hole, led_kind) in [(12.0, LedKind::Hat), (16.0, LedKind::Hat), (19.0, LedKind::Hat), (22.0, LedKind::Hat), (12.0, LedKind::Star)] {
-        let p = base::test_print(&Spec { switch_hole: hole, led_kind, ..Default::default() });
+    let holes = [4.0, 12.0, 16.0, 19.0, 22.0].map(|hole| Spec { switch_hole: hole, ..Default::default() });
+    let slots = [(4.0, 3.0), (19.0, 13.0), (30.0, 22.0)].map(|(w, h)| Spec { switch_kind: SwitchKind::Slot, slot_width: w, slot_height: h, ..Default::default() });
+    for s in holes.into_iter().chain(slots).chain([Spec { led_kind: LedKind::Star, ..Default::default() }]) {
+        let p = base::test_print(&s);
         assert!(p.mesh.is_closed());
         assert_eq!(solid(&p).decompose().len(), 1);
     }

@@ -293,11 +293,42 @@ fn round_a_corner() {
     }
 }
 
+/// At any size, glued or in one piece: each bar of a star has its like on the next side and in the mirror.
+#[test]
+fn a_star_on_as_many_sides_has_even_bars_at_any_size() {
+    let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1.5);
+    let stars = [(6u32, star(6, 2)), (5, star(5, 2)), (8, star(8, 3))];
+    std::thread::scope(|t| {
+        for (sides, pic) in &stars {
+            for one_piece in [false, true] {
+                t.spawn(move || for k in 0..8 {
+                    let width = 560.0 + 21.7 * f64::from(k);
+                    let s = spec(|s| { s.sides = *sides; s.one_piece = one_piece; s.half = 56.0; s.cell = 0.15; s.placement.width = width; s.placement.invert = true; s.placement.surround = true });
+                    let (_, r) = build_shade(&s, pic);
+                    let (sin, cos) = (std::f64::consts::TAU / f64::from(*sides)).sin_cos();
+                    let there = |b: [[f64; 3]; 2]| r.bridges.iter().any(|a| near(a[0], b[0]) && near(a[1], b[1]) || near(a[0], b[1]) && near(a[1], b[0]));
+                    let alone = r.bridges.iter().filter(|b| !there(b.map(|[x, y, z]| [x * cos - y * sin, x * sin + y * cos, z])) || !there(b.map(|[x, y, z]| [-x, y, z]))).count();
+                    assert!(alone == 0 && r.loose == 0 && !r.bridges.is_empty(), "{sides} sides, one piece {one_piece}, {width} mm: {alone} of {} bars alone, {} loose", r.bridges.len(), r.loose);
+                });
+            }
+        }
+    });
+}
+
+/// Bars of one set end at slightly different distances from their pieces: each has to touch.
+#[test]
+fn every_bar_of_a_set_reaches_its_pieces() {
+    for half in [44.0, 47.5, 55.3] {
+        let s = spec(|s| { s.mode = Mode::Ceiling; s.power = Power::UsbC; s.half = half; s.cell = 0.4; s.led_height = 60.0 });
+        assert_eq!(build(&s, &make(&Pattern { kind: Kind::Mandala, seed: 1, detail: 0.2 })).1.loose, 0, "{half}");
+    }
+}
+
 #[test]
 fn nothing_of_a_corner_lamp_shows_in_its_picture() {
     let blank = Picture::from_bytes(1, 1, &[0]).unwrap();
-    for (power, hole, tabs) in [(Power::Battery, 12.0, true), (Power::UsbC, 12.0, false), (Power::Battery, 22.0, false)] {
-        let s = spec(|s| { s.mode = Mode::Corner; s.power = power; s.switch_hole = hole; s.frame_tabs = tabs; s.led_height = 140.0 });
+    for (power, hole, tabs) in [(Power::Battery, 12.0, true), (Power::UsbC, 12.0, false), (Power::Battery, 22.0, false), (Power::Battery, 0.0, true)] {
+        let s = spec(|s| { s.mode = Mode::Corner; s.switch_kind = if hole == 0.0 { SwitchKind::Slot } else { SwitchKind::Button }; s.power = power; s.switch_hole = hole; s.frame_tabs = tabs; s.led_height = 140.0 });
         let (parts, _) = build(&s, &blank);
         let base = shadowgrove_core::base::build(&s, &blank);
         let all = Scene::new([0.0, 0.0, s.led_height], &parts.iter().chain(&base).filter(|p| !["cap", "led-plate", "light-cage"].contains(&p.file.as_str())).map(|p| &p.mesh).collect::<Vec<_>>());
@@ -390,7 +421,7 @@ fn a_heavy_sign_hangs_on_more_than_one_bar() {
     let (w, h) = (600, 300);
     let ink: Vec<u8> = (0..w * h).map(|i| if i / w < 200 { 255 } else { 0 }).collect();
     let pic = Picture::from_bytes(w, h, &ink).unwrap();
-    let of = |bridges: bool, high: f64| build(&spec(|s| { s.bridges = bridges; s.placement.y = high; s.placement.width = 420.0 }), &pic).1;
+    let of = |bridges: bool, high: f64| build(&spec(|s| { s.bridges = bridges; s.placement.y = high; s.placement.width = 220.0; s.load = 40.0 }), &pic).1;
     let r = of(true, 200.0);
     assert!(r.islands >= 1 && r.braces >= 1 && (r.loose, r.weak) == (0, 0), "{} loose, {} braces, {} weak", r.islands, r.braces, r.weak);
     assert_eq!((of(false, 200.0).braces, of(false, 200.0).bridges.len()), (0, 0));
@@ -419,4 +450,56 @@ fn the_survey_sees_what_is_lost() {
     assert!(far.out_of_reach > 0.99, "{}", far.out_of_reach);
     let fine = of(|s| s.placement.width = 900.0);
     assert!(fine.out_of_reach < 0.01 && fine.behind_base < 0.1);
+}
+
+/// A star of `n` points, every `skip`th joined by a line, its middle in the middle.
+fn star(n: u32, skip: u32) -> Picture {
+    let w = 600;
+    let at = |k: u32| (f64::from(k) / f64::from(n) * std::f64::consts::TAU).sin_cos();
+    let ink: Vec<u8> = (0..w * w)
+        .map(|i| {
+            let (x, y) = ((i % w) as f64 / 299.5 - 1.0, 1.0 - (i / w) as f64 / 299.5);
+            let on = (0..n).any(|k| {
+                let ((a, b), (c, d)) = (at(k), at(k + skip));
+                let (u, v) = (c - a, d - b);
+                let t = (((x - 0.92 * a) * u + (y - 0.92 * b) * v) / (0.92 * (u * u + v * v))).clamp(0.0, 1.0);
+                (x - 0.92 * (a + t * u)).hypot(y - 0.92 * (b + t * v)) < 0.06
+            });
+            if on { 255 } else { 0 }
+        })
+        .collect();
+    Picture::from_bytes(w, w, &ink).unwrap()
+}
+
+/// Turned by an `n`th and seen in the mirror, the bars fall on each other. Returns how many there are.
+fn regular(s: &Spec, pic: &Picture, n: u32) -> usize {
+    let r = build(s, pic).1;
+    assert_eq!((r.loose, r.weak), (0, 0));
+    let (sin, cos) = (std::f64::consts::TAU / f64::from(n)).sin_cos();
+    let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1.0);
+    let there = |b: [[f64; 3]; 2]| r.bridges.iter().any(|a| near(a[0], b[0]) && near(a[1], b[1]) || near(a[0], b[1]) && near(a[1], b[0]));
+    for b in &r.bridges {
+        assert!(there(b.map(|[x, y, z]| [x * cos - y * sin, x * sin + y * cos, z])), "{n}: nothing a turn on from {b:?}");
+        assert!(there(b.map(|[x, y, z]| [-x, y, z])), "{n}: nothing in the mirror of {b:?}");
+    }
+    r.bridges.len()
+}
+
+#[test]
+fn a_regular_picture_is_held_regularly() {
+    let lamp = |sides: u32, glued: bool, flipped: bool| spec(|s| {
+        (s.sides, s.one_piece, s.cell) = (sides, !glued, 0.4);
+        (s.placement.invert, s.placement.surround) = (flipped, flipped);
+    });
+    let six = star(6, 2);
+    for (sides, glued) in [(6, false), (6, true), (0, false)] {
+        assert_eq!(regular(&lamp(sides, glued, false), &six, 6), 6, "{sides} {glued}");
+        assert_eq!(regular(&lamp(sides, glued, true), &six, 6), 12, "{sides} {glued}");
+    }
+    // Four sides have only half a turn in common with six points.
+    assert!(regular(&lamp(4, false, false), &six, 2) >= 4);
+    for sides in [5, 0] {
+        assert_eq!(regular(&lamp(sides, false, true), &star(5, 2), 5), 10, "{sides}");
+    }
+    assert_eq!(regular(&spec(|s| (s.mode, s.sides, s.led_height, s.placement.width) = (Mode::Ceiling, 0, 50.0, 1900.0)), &six, 6), 6);
 }

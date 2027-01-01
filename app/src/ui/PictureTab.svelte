@@ -95,6 +95,15 @@
   }}
 />
 
+{#if src.type === 'image' && studio.ink?.uneven}
+  <Toggle
+    label="Make it perfectly even"
+    hint="This picture repeats round its middle. Small flaws in the drawing are evened out, so the bridges come out even too."
+    checked={!src.as_drawn}
+    onpick={(v) => studio.setSource({ ...src, as_drawn: !v })}
+  />
+{/if}
+
 <fieldset>
   <legend>Or draw one</legend>
   <div class="kinds">
@@ -168,6 +177,17 @@
     studio.changed();
   }}
 />
+{#if !ceiling && !s.placement.surround}
+  <Toggle
+    label="Black out the rest"
+    hint="The shade goes on up past the light, so light only leaves through the picture. Posts in the corners, two bridges wide, hold the upper part; you see them as lines on the wall."
+    checked={s.blackout}
+    onpick={(v) => {
+      s.blackout = v;
+      studio.changed();
+    }}
+  />
+{/if}
 {#if src.type === 'image'}
   <Slider label="Shadow starts at" unit=" %" min={5} max={95} show={(v) => v * 100} read={(v) => v / 100} bind:value={s.placement.threshold} onchange={change} />
   <Slider label="Smooth the outline" min={0} max={20} bind:value={s.placement.smooth} onchange={change} />

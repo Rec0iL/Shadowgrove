@@ -37,6 +37,7 @@ jobs:
           # Name and address for the Impressum, see app/vite.config.ts
           LEGAL_JSON: ${{ secrets.LEGAL_JSON }}
       - run: npm --prefix app run check
+      - run: npm --prefix app test
       - uses: actions/upload-pages-artifact@v5
         with:
           path: app/dist
