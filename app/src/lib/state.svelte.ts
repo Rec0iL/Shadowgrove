@@ -26,7 +26,7 @@ interface Step {
 /** A picture that may still be on its way. */
 type Shown = Layer & { ink: Ink | null };
 /** Whatever lies lowest says what happens around the pictures: it takes that over from the one before. */
-const lowest = (l: Shown, was: Shown): Shown => ({ ...l, placement: { ...plain(l.placement), surround: was.placement.surround, hides: false } });
+const lowest = (l: Shown, was: Shown): Shown => ({ ...l, placement: { ...plain(l.placement), surround: was.placement.surround } });
 
 /** What each kind of lamp starts with. */
 const START: Record<Mode, (s: Spec) => void> = {
@@ -175,16 +175,25 @@ class Studio {
     this.changed();
   }
 
-  /** Swaps a picture with the one above it. */
-  raise(at: number) {
-    const layers = [...this.layers];
-    if (!layers[at + 1]) return;
-    if (at === 0) {
-      layers[1] = lowest(layers[1], layers[0]);
-      layers[0] = { ...layers[0], placement: { ...plain(layers[0].placement), surround: false } };
+  /** Darkens around the pictures or no longer: the lowest one says so for all. */
+  darken() {
+    const [low, ...rest] = this.layers;
+    this.lay([{ ...low, placement: { ...plain(low.placement), surround: !low.placement.surround } }, ...rest], this.below);
+    this.changed();
+  }
+
+  /** Puts a picture elsewhere in the pile. */
+  move(from: number, to: number) {
+    if (from === to || !this.layers[from] || !this.layers[to]) return;
+    const order = this.layers.map((_, i) => i);
+    order.splice(to, 0, ...order.splice(from, 1));
+    const layers = order.map((i) => this.layers[i]);
+    const low = order.indexOf(0);
+    if (low) {
+      layers[low] = { ...layers[low], placement: { ...plain(layers[low].placement), surround: false } };
+      layers[0] = lowest(layers[0], this.layers[0]);
     }
-    [layers[at], layers[at + 1]] = [layers[at + 1], layers[at]];
-    this.lay(layers, this.below === at ? at + 1 : this.below === at + 1 ? at : this.below);
+    this.lay(layers, order.indexOf(this.below));
     this.changed();
   }
 

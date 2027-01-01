@@ -6,6 +6,7 @@ export type SwitchKind = 'button' | 'slot';
 export type LedKind = 'hat' | 'star';
 export type Cells = 'aaa' | 'aa';
 export type CoverPicture = 'none' | 'inlay' | 'glued';
+export type Joins = 'adds' | 'lights' | 'cuts' | 'either' | 'covers';
 export type Vec3 = [number, number, number];
 
 export interface Placement {
@@ -20,8 +21,8 @@ export interface Placement {
   surround: boolean;
   threshold: number;
   smooth: number;
-  /** Only for the page: of several pictures, this one covers what lies behind it. */
-  hides: boolean;
+  /** Only for the page: of several pictures, what this one does with those behind it. */
+  joins: Joins;
 }
 
 export interface Spec {
@@ -212,7 +213,7 @@ export const DEFAULTS: Spec = {
     surround: false,
     threshold: 0.5,
     smooth: 0,
-    hides: false,
+    joins: 'adds',
   },
   hidden: 0,
   seed: 1,

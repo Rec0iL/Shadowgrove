@@ -70,10 +70,13 @@ test('of two pictures, the upper one adds, cuts out or covers', () => {
   const two = (more: Partial<Placement>) => compose([low, { ink, placement: at({ width: 40, ...more }) }], lamp, 900);
   const adds = two({ x: 50 });
   assert.deepEqual([look(adds, -50, 0), look(adds, 50, 10), look(adds, 50, -10)], [255, 255, 0]);
-  const cuts = two({ x: -50, invert: true });
+  const cuts = two({ x: -50, joins: 'cuts' });
   assert.deepEqual([look(cuts, -50, 10), look(cuts, -50, -10), look(cuts, -90, 10)], [0, 255, 255]);
-  const covers = two({ x: -50, hides: true });
+  const covers = two({ x: -50, joins: 'covers' });
   assert.deepEqual([look(covers, -50, 10), look(covers, -50, -10), look(covers, -90, -10)], [255, 0, 255]);
+  // Light and dark swapped: its lower half is the dark one, also over nothing but light.
+  const swapped = two({ x: 50, invert: true });
+  assert.deepEqual([look(swapped, 50, 10), look(swapped, 50, -10), look(swapped, 90, 0)], [0, 255, 0]);
   // Turned a quarter to the left, its upper half is the left one.
   const turned = two({ x: 50, rotation: 90 });
   assert.deepEqual([look(turned, 40, 0), look(turned, 60, 0)], [255, 0]);
@@ -81,9 +84,83 @@ test('of two pictures, the upper one adds, cuts out or covers', () => {
 
 test('what the lowest picture says about its surroundings holds for all', () => {
   const ink = full(50, 50, 0);
-  const c = compose([{ ink, placement: at({ width: 100, surround: true }) }, { ink: full(50, 50), placement: at({ width: 100, x: 400, invert: true }) }], lamp, 900);
+  const c = compose([{ ink, placement: at({ width: 100, surround: true }) }, { ink: full(50, 50), placement: at({ width: 100, x: 400, joins: 'cuts' }) }], lamp, 900);
   assert.ok(c.placement.surround && !c.placement.invert);
   assert.deepEqual([look(c, 0, 0), look(c, 200, 0), look(c, 400, 0)], [0, 255, 0]);
+});
+
+test('darkness around the picture is around all of them', () => {
+  const ground = { ink: full(50, 50, 0), placement: at({ width: 100, surround: true }) };
+  // Light with a dark left half, beside the first, half over it, and round.
+  const ink = { ...full(100, 100), data: Uint8Array.from({ length: 10000 }, (_, i) => (i % 100 < 50 ? 255 : 0)) };
+  const beside = compose([ground, { ink, placement: at({ width: 100, x: 200 }) }], lamp, 900);
+  assert.deepEqual([0, 100, 175, 225, 249, 252].map((x) => look(beside, x, 0)), [0, 255, 255, 0, 0, 255]);
+  const over = compose([ground, { ink: full(50, 50, 0), placement: at({ width: 100, x: 60 }) }], lamp, 900);
+  for (let x = -48; x < 109; x += 0.5) assert.equal(look(over, x, 0), 0, `no line at ${x}`);
+  // A dark one leaves no trace: no line of light along its edge, straight, turned or round.
+  const black = { ...full(100, 100), round: 49 };
+  for (const two of [{ ink: full(100, 100), placement: at({ width: 100, x: 200 }) }, { ink: full(100, 100), placement: at({ width: 100, x: 200, rotation: 30 }) }, { ink: black, placement: at({ width: 100, x: 200 }) }]) {
+    const c = compose([ground, two], lamp, 900);
+    for (let x = 120; x < 252; x += 0.5) for (const y of [-40, 0, 30]) assert.ok(look(c, x, y) > 250, `light at ${x}, ${y}`);
+  }
+});
+
+test('every combination of settings gives what it says', () => {
+  // A chequered picture: 4 fields wide, 3 high. Dark at (u, v), from 0 to 1, or null close to an edge.
+  const field = (u: number, v: number) => { const [a, b] = [u * 4, v * 3], near = (x: number) => Math.abs(x - Math.round(x)) < 0.12; return near(a) || near(b) ? null : (Math.floor(a) + Math.floor(b)) % 2 === 0; };
+  const chequer = (round: number): Ink => ({ w: 240, h: 240, round, data: Uint8Array.from({ length: 57600 }, (_, i) => ((Math.floor((i % 240) / 60) + Math.floor(i / 240 / 80)) % 2 ? 0 : 255)) });
+  const inks = [chequer(0), chequer(119)];
+  /** Whether a picture is dark at a point of the wall: 'out' beyond its frame, null where it is too close to call. */
+  const dark = (l: { ink: Ink; placement: Placement }, x: number, y: number) => {
+    const p = l.placement;
+    if (p.layout === 'ring') {
+      const o = (Math.hypot(x, y) - lamp.inner) / p.ring_height;
+      if (Math.abs(o) < 0.03 || Math.abs(o - 1) < 0.03) return null;
+      if (o > 1) return 'out';
+      const turn = Math.atan2(x, y) / (2 * Math.PI) + p.rotation / 360, f = o < 0 ? !p.invert : field(turn - Math.floor(turn), 1 - o);
+      return f === null ? null : o < 0 || f !== p.invert;
+    }
+    const a = (p.rotation * Math.PI) / 180, [dx, dy] = [x - p.x, y - p.y], [u, v] = [(dx * Math.cos(a) + dy * Math.sin(a)) / p.width, (dx * Math.sin(a) - dy * Math.cos(a)) / p.width];
+    const edge = (l.ink.round ? Math.hypot(u, v) : Math.max(Math.abs(u), Math.abs(v))) - 0.5;
+    if (Math.abs(edge) < 0.03) return null;
+    const f = field(u + 0.5, v + 0.5);
+    return edge > 0 ? 'out' : f === null ? null : f !== p.invert;
+  };
+  const should = (layers: { ink: Ink; placement: Placement }[], x: number, y: number) => {
+    let [all, free] = [false, false];
+    for (const [no, l] of layers.entries()) {
+      const d = dark(l, x, y);
+      if (d === null) return null;
+      if (no === 0) [all, free] = d === 'out' ? [l.placement.surround, l.placement.surround] : [d, false];
+      else if (d !== 'out') {
+        all = { covers: d, lights: all && d, either: free ? d : all !== d, cuts: all && !d, adds: free ? d : all || d }[l.placement.joins];
+        free = false;
+      }
+    }
+    return all;
+  };
+  const both = [false, true], joins = ['adds', 'lights', 'cuts', 'either', 'covers'] as const;
+  let [ways, points] = [0, 0];
+  const check = (...layers: { ink: Ink; placement: Placement }[]) => {
+    const c = compose(layers, lamp, 350), h = (c.placement.width * c.ink.h) / c.ink.w;
+    ways++;
+    for (let x = c.placement.x - c.placement.width / 2 + 2; x < c.placement.x + c.placement.width / 2 - 2; x += 17.3) for (let y = c.placement.y - h / 2 + 2; y < c.placement.y + h / 2 - 2; y += 19.1) {
+      const is = should(layers, x, y);
+      if (is === null || Math.hypot(x, y) < lamp.middle + 3) continue;
+      points++;
+      assert.ok(Math.abs(look(c, x, y) - (is ? 255 : 0)) < 60, `${JSON.stringify(layers.map((l) => [l.ink.round, l.placement]))} at ${x}, ${y}: ${look(c, x, y)}, should be ${is}`);
+    }
+  };
+  for (const layout of ['flat', 'ring'] as const) for (const ink of inks) for (const invert of both) for (const surround of both) {
+    const low = { ink, placement: at({ layout, invert, surround, width: 400, x: layout === 'flat' ? -60 : 0, ring_height: 120 }) };
+    for (const second of ['flat', 'ring'] as const) for (const other of inks) for (const swap of both) for (const join of joins) {
+      // Half over the first, half beside it, and turned.
+      const high = { ink: other, placement: at({ layout: second, invert: swap, joins: join, width: 300, x: 180, y: 60, rotation: 20, ring_height: 160 }) };
+      check(low, high);
+      if (second === 'flat' && ink === other) for (const third of joins) for (const last of both) check(low, high, { ink, placement: at({ joins: third, invert: last, width: 200, x: 250, y: -120 }) });
+    }
+  }
+  assert.ok(ways > 500 && points > 100_000, `${ways} ways, ${points} points`);
 });
 
 test('a ring stays a ring below a flat picture, and leaves the lamp itself free', () => {

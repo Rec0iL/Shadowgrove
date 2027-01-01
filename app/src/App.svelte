@@ -86,9 +86,9 @@
     if (report.out_of_reach > 0.01)
       out.push({
         id: 'reach',
-        level: 'warn',
+        level: 'info',
         icon: 'fit',
-        text: t('{0} of the picture is further out than the lamp can show.', pct(report.out_of_reach)),
+        text: t('Cropped: {0} of the picture lies beyond the light. Fine if you want it so.', pct(report.out_of_reach)),
         act: { label: t('Fit to lamp'), go: fit },
       });
     if (report.behind_base > 0.45 && studio.spec.cover_picture === 'none')
@@ -522,6 +522,7 @@
   }
   .tab {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 22px;
   }
   .checks {

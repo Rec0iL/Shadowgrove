@@ -23,6 +23,7 @@ type Words<T> = { [K in keyof T as T[K] extends string ? K : never]: readonly T[
 const WORDS: Words<Spec> & Words<Placement> = {
   mode: ['wall', 'corner', 'ceiling'],
   layout: ['flat', 'ring'],
+  joins: ['adds', 'lights', 'cuts', 'either', 'covers'],
   power: ['battery', 'usb_c'],
   cells: ['aaa', 'aa'],
   usb_mount: ['board', 'plate'],

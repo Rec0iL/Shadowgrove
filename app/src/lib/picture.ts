@@ -270,8 +270,8 @@ export interface Ground {
 }
 
 /** Several pictures as one, as they lie on the wall. The first is the ground; what it leaves around it stays as it
- * says. Each further one adds its shadow, or cuts light out if its light and dark are swapped, or covers what is
- * behind it. At most `most` pixels wide and high. */
+ * says, except where a further one lies: darkness around the picture is around all of them. Each further one joins
+ * what is behind it in its own way (`Joins`). At most `most` pixels wide and high. */
 export function compose(layers: { ink: Ink; placement: Placement }[], g: Ground, most: number): { ink: Ink; placement: Placement } {
   const rings = (p: Placement) => p.layout === 'ring';
   // Left, bottom, right, top of each on the wall.
@@ -297,17 +297,21 @@ export function compose(layers: { ink: Ink; placement: Placement }[], g: Ground,
   const out = new Uint8Array(w * h);
   const ground = layers[0].placement;
   if (ground.surround) out.fill(255);
+  /** How much of the darkness at a pixel is only what surrounds the pictures. */
+  const bare = new Uint8Array(ground.surround ? w * h : 0).fill(255);
   layers.forEach(({ ink, placement: p }, no) => {
     const around = no === 0 && p.surround ? 255 : 0;
-    const swap = no === 0 && p.invert;
-    const as = [p.layout, p.threshold, p.smooth, !!around].join();
+    const swap = p.invert;
+    const as = [p.layout, p.threshold, p.smooth, ground.surround].join();
     let kept = ready.get(ink);
-    if (kept?.as !== as) ready.set(ink, (kept = { as, data: prepared(around ? { ...ink, data: runOn(ink, rings(p)) } : ink, p) }));
+    if (kept?.as !== as) ready.set(ink, (kept = { as, data: prepared(ground.surround ? { ...ink, data: runOn(ink, rings(p)) } : ink, p) }));
     const data = kept!.data;
     const ring = rings(p);
     /** Of a pixel that may lie outside. */
     const at = (i: number, j: number) => {
       if (ring) i = (i + ink.w) % ink.w;
+      // Else there would be a line of light round it in the dark.
+      if (no) [i, j] = [Math.min(Math.max(i, 0), ink.w - 1), Math.min(Math.max(j, 0), ink.h - 1)];
       if (i < 0 || j < 0 || i >= ink.w || j >= ink.h) return around;
       const v = data[j * ink.w + i];
       return swap ? 255 - v : v;
@@ -359,13 +363,22 @@ export function compose(layers: { ink: Ink; placement: Placement }[], g: Ground,
             d = (data[q] * (1 - px) + data[q + 1] * px) * (1 - py) + (data[q + iw] * (1 - px) + data[q + iw + 1] * px) * py;
             if (swap) d = 255 - d;
           } else d = (at(fx, fy) * (1 - px) + at(fx + 1, fy) * px) * (1 - py) + (at(fx, fy + 1) * (1 - px) + at(fx + 1, fy + 1) * px) * py;
-          if (round && !ring) d = around + (d - around) * own;
+          if (round && !ring && !no) d = around + (d - around) * own;
         }
         const i = row * w + col;
-        if (!no) out[i] = d;
-        else if (p.hides) out[i] += ((p.invert ? 255 - d : d) - out[i]) * own;
-        else if (p.invert) out[i] = Math.min(out[i], 255 - d * own);
-        else out[i] = Math.max(out[i], d);
+        if (!no) {
+          out[i] = d;
+          if (around) bare[i] = 255 * (1 - own);
+          continue;
+        }
+        const free = ground.surround ? bare[i] : 0;
+        const rest = free * (1 - own);
+        if (free) bare[i] = rest;
+        if (p.joins === 'covers') out[i] += (d - out[i]) * own;
+        else if (p.joins === 'lights') out[i] = Math.min(out[i], 255 - (255 - d) * own);
+        else if (p.joins === 'either') out[i] = Math.abs(out[i] - free - d * own) + rest;
+        else if (p.joins === 'cuts') out[i] = Math.min(out[i], 255 - d * own);
+        else out[i] = Math.max(out[i] - free, d * own) + rest;
       }
     }
   });

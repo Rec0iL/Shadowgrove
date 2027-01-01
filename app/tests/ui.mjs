@@ -47,6 +47,7 @@ function helpers() {
         if (!r || r.width < 50 || r.height < 20 || r.top < 0 || r.bottom > innerHeight + 1 || r.left < 0 || r.right > innerWidth + 1) out.push(`the sidebar's ${what} cannot be seen`);
       }
       if (!document.querySelector('.tab')?.innerText.trim()) out.push('the sidebar is empty');
+      const list = document.querySelector('.scroll'); if (list?.scrollWidth > list?.clientWidth) out.push(`the sidebar is ${list.scrollWidth - list.clientWidth} px too wide`);
       return out;
     },
   });
@@ -250,9 +251,21 @@ async function together(run, size) {
   await at('another picture worked on while one is still being drawn', async () => {
     const faces = () => t.ask(() => [...document.querySelectorAll('.pick canvas')].map((c) => c.toDataURL())), was = await faces();
     await on('.pick'); await wait(200); await ready(t); // the lower one, the tree
-    await t.ask(() => { ui.find('Another one').click(); document.querySelector('.pick').click(); }); await wait(600); await ready(t); await wait(500);
-    const now = await faces(); if (now[0] !== was[0]) return 'the text has become another picture'; if (now[1] === was[1]) return 'the tree is still the same';
+    await t.ask(() => { ui.find('Another one').click(); document.querySelector('.pick').click(); });
+    for (let i = 0, now = was; now[0] === was[0] && now[1] === was[1]; now = await faces()) { if (i++ > 300) return 'the tree is still the same'; await wait(100); }
+    await ready(t); await wait(600); if ((await faces())[0] !== was[0]) return 'the text has become another picture';
     if ((await kept()).source.text !== 'Lina & Tom') return 'the text is not the one worked on';
+  });
+  await at('the order of the pictures, dragged and with the keys', async () => {
+    const names = () => t.ask(() => [...document.querySelectorAll('.pick')].map((e) => e.textContent.trim()).join()), was = await names(), grip = (i) => t.ask((i) => { const e = document.querySelectorAll('.grip')[i]; e.scrollIntoView({ block: 'center' }); e.focus(); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, i);
+    await t.drag(...(await grip(0)), 0, 50); if ((await names()) !== was.split(',').reverse().join()) return `after dragging ${was} it is ${await names()}`;
+    for (let i = 0, p = await kept(); p.source.text !== 'Lina & Tom' || p.below !== 0; p = await kept()) { if (i++ > 200) return 'another one is worked on now, or the order is not kept'; await wait(100); } await ready(t);
+    await grip(1); for (const type of ['keyDown', 'keyUp']) await t.send('Input.dispatchKeyEvent', { type, key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 }); await wait(100);
+    if ((await names()) !== was) return 'the arrow key does not move it'; if (!(await t.ask(() => document.activeElement === document.querySelector('.grip')))) return 'the focus does not follow';
+  });
+  await at('a file with a very long name', async () => {
+    const long = path.join(tmp, `SnapInsta.to_${'902677890_'.repeat(12)}n.svg`); fs.copyFileSync(picture, long);
+    await give(t, '.tab section input[type=file]', long); await t.until('the third picture', () => document.querySelectorAll('.pick').length === 3); await ready(t); await wait(600);
   });
   await at('undo takes the text away again', async () => { for (let i = 0; i < 8 && (await kept()).others?.length; i++) { await press(t, 'Undo'); await wait(400); } if ((await kept()).others?.length) return 'does not'; await ready(t); });
   await at('a picture pasted with Ctrl+V', async () => {
@@ -287,7 +300,7 @@ async function together(run, size) {
     await t.drag(...p, 60, 20); if ((await t.ask(() => document.querySelector('dialog g.lamp').getAttribute('transform'))) === was) return 'the lamp cannot be placed on it';
     await press(t, 'Show it'); await wait(300); await press(t, 'See it on your own wall'); await t.until('the photo again', () => !!document.querySelector('dialog image')); await press(t, 'Back to the plain wall'); await wait(200);
   });
-  await t.close(); return 7;
+  await t.close(); return 9;
 }
 
 /** As on the internet: it still opens when there is none, and says so when there is something newer. */

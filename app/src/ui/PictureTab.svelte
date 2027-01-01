@@ -13,6 +13,7 @@
   import { letters, paint } from '../lib/picture';
   import { isRing, studio } from '../lib/state.svelte';
   import { FONTS, PATTERNS, type Font } from '../lib/types';
+  import Blend from './Blend.svelte';
   import Choice from './Choice.svelte';
   import Icon from './Icon.svelte';
   import Pictures from './Pictures.svelte';
@@ -200,7 +201,7 @@
   }}
 />
 <div class="pair">
-  <Toggle label={t('Swap light and dark')} hint={lowest ? '' : t('This one then cuts light out of the shadow behind it.')} checked={s.placement.invert} onpick={() => tone('invert')} />
+  <Toggle label={t('Swap light and dark')} checked={s.placement.invert} onpick={() => tone('invert')} />
   {#if lowest}
     <button
       class={['link', { on: studio.linked }]}
@@ -208,24 +209,23 @@
       aria-label={t('Switch both together')}
       title={studio.linked ? t('Both switch together. Click to switch them one by one.') : t('Each switches on its own. Click to switch both together.')}
       onclick={() => studio.setLinked(!studio.linked)}><Icon name={studio.linked ? 'lock' : 'unlock'} size={18} /></button>
-    <Toggle
-      label={t('Darken around the picture')}
-      hint={t('Everything outside the picture becomes shadow. The shade goes on up past the light.')}
-      checked={s.placement.surround}
-      onpick={() => tone('surround')}
-    />
-  {:else}
-    <Toggle
-      label={t('Cover what is behind it')}
-      hint={t('Inside its frame only this picture counts. Off: its shadow is added to the others.')}
-      checked={s.placement.hides}
-      onpick={(v) => {
-        s.placement.hides = v;
-        studio.changed();
-      }}
-    />
   {/if}
+  <Toggle
+    label={t('Darken around the picture')}
+    hint={t('Everything outside the picture becomes shadow. The shade goes on up past the light.')}
+    checked={studio.layers[0].placement.surround}
+    onpick={() => (lowest ? tone('surround') : studio.darken())}
+  />
 </div>
+{#if !lowest}
+  <Blend
+    value={s.placement.joins}
+    onpick={(v) => {
+      s.placement.joins = v;
+      studio.changed();
+    }}
+  />
+{/if}
 {#if !ceiling && !studio.layers[0].placement.surround}
   <Toggle
     label={t('Black out the rest')}
