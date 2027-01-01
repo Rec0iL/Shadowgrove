@@ -15,12 +15,25 @@ function legal() {
   return { name, street, city, email: Buffer.from(email.trim()).toString('base64') };
 }
 
-// The build is one HTML file that also works opened straight from the disk.
-export default defineConfig({
-  define: { __LEGAL__: JSON.stringify(legal()) },
-  plugins: [svelte(), viteSingleFile()],
-  worker: { format: 'iife' },
-  build: { target: 'es2022', chunkSizeWarningLimit: 6000 },
-  // The icon lies beside the app's folder.
-  server: { port: 5183, strictPort: true, fs: { allow: ['..'] } },
+// The build is one HTML file that also works opened straight from the disk. What lies beside it only
+// serves the page online: version.json tells an open tab that there is a newer one.
+export default defineConfig(({ command }) => {
+  const build = command === 'build' ? new Date().toISOString().slice(0, 16) : 'dev';
+  return {
+    define: { __LEGAL__: JSON.stringify(legal()), __BUILD__: JSON.stringify(build) },
+    plugins: [
+      svelte(),
+      viteSingleFile(),
+      {
+        name: 'version',
+        generateBundle() {
+          this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build }) });
+        },
+      },
+    ],
+    worker: { format: 'iife' },
+    build: { target: 'es2022', chunkSizeWarningLimit: 6000 },
+    // The icon lies beside the app's folder.
+    server: { port: 5183, strictPort: true, fs: { allow: ['..'] } },
+  };
 });

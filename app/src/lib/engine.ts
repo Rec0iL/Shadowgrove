@@ -22,8 +22,8 @@ function ask<T>(message: object): Promise<T> {
 
 export const engine = {
   picture: (ink: Ink) => ask<null>({ do: 'picture', ink }),
+  /** Only draws it; `picture` is what the lamp is built from. */
   pattern: (pattern: Pattern) => ask<Ink>({ do: 'pattern', pattern }),
-  thumb: (pattern: Pattern) => ask<Ink>({ do: 'thumb', pattern }),
   build: (what: 'shade' | 'base' | 'test', spec: Spec) => ask<Built>({ do: 'build', what, spec }),
   file: (name: string) => ask<{ name: string; note: string | null; bytes: Uint8Array<ArrayBuffer> }>({ do: 'file', name }),
 };

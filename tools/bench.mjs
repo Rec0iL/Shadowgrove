@@ -45,7 +45,7 @@ function row(name, spec) {
 if (own) {
   const b = readFileSync(ink);
   const [w, h] = [b.readUInt32LE(0), b.readUInt32LE(4)];
-  const load = () => read(x.set_picture(give(b.subarray(8))[0], w, h));
+  const load = () => read(x.set_picture(give(b.subarray(8))[0], w, h, 0));
   console.log(`own picture ${w} x ${h}: handed over in ${time(load).toFixed(1)} ms`);
   row('own project', { ...DEFAULTS, ...JSON.parse(readFileSync(own)) });
 }

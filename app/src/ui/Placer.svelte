@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fade } from 'svelte/transition';
   import { t } from '../lib/i18n.svelte';
+  import { title } from '../lib/names';
   import type { Room } from '../lib/scene';
   import { studio } from '../lib/state.svelte';
 
@@ -8,15 +9,22 @@
   let { room, tick }: { room: Room; tick: number } = $props();
 
   type P = [number, number];
+  interface Spot {
+    x: number;
+    y: number;
+    width: number;
+    rotation: number;
+  }
   const pl = $derived(studio.spec.placement);
   const high = $derived(studio.ink ? (pl.width * studio.ink.h) / studio.ink.w : pl.width);
 
-  /** From the picture's own axes (centre 0, half size 1) to the wall. */
-  function spot(a: number, b: number, out = 0): P {
-    const r = (pl.rotation * Math.PI) / 180;
-    const [x, y] = [(a * pl.width) / 2, (b * high) / 2 + Math.sign(b) * out];
-    return [pl.x + x * Math.cos(r) - y * Math.sin(r), pl.y + x * Math.sin(r) + y * Math.cos(r)];
+  /** From a picture's own axes (centre 0, half size 1) to the wall. */
+  function put(p: Spot, tall: number, a: number, b: number, out = 0): P {
+    const r = (p.rotation * Math.PI) / 180;
+    const [x, y] = [(a * p.width) / 2, (b * tall) / 2 + Math.sign(b) * out];
+    return [p.x + x * Math.cos(r) - y * Math.sin(r), p.y + x * Math.sin(r) + y * Math.cos(r)];
   }
+  const spot = (a: number, b: number, out = 0) => put(pl, high, a, b, out);
 
   function path(points: P[], close = true): string {
     void tick;
@@ -26,16 +34,23 @@
   }
 
   // Edges in steps, so they can bend round a corner of the room.
-  const frame = $derived.by(() => {
+  function edges(p: Spot, tall: number): P[] {
     const pts: P[] = [];
     const c: P[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
     for (let k = 0; k < 4; k++)
       for (let i = 0; i < 12; i++) {
         const [a, b] = [c[k], c[(k + 1) % 4]];
-        pts.push(spot(a[0] + ((b[0] - a[0]) * i) / 12, a[1] + ((b[1] - a[1]) * i) / 12));
+        pts.push(put(p, tall, a[0] + ((b[0] - a[0]) * i) / 12, a[1] + ((b[1] - a[1]) * i) / 12));
       }
     return pts;
-  });
+  }
+  /** One frame for each picture, the small ones on top: none is out of the pointer's reach. */
+  const frames = $derived(
+    studio.layers
+      .map(({ source, placement: p, ink }, at) => ({ at, p, name: title(source), tall: ink ? (p.width * ink.h) / ink.w : p.width }))
+      .filter((f) => f.p.layout === 'flat')
+      .sort((a, b) => b.p.width * b.tall - a.p.width * a.tall),
+  );
   const corners = $derived.by(() => {
     void tick;
     return ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as P[]).map(([a, b]) => room.toScreen(...spot(a, b)));
@@ -145,20 +160,26 @@
     <path class="dead" d={path(bounds.dead_zone)} />
   {/if}
   {#each guides as g, i (i)}<path class="guide" d={path(g, false)} />{/each}
-  {#if pl.layout === 'flat'}
+  {#each frames as f (f.at)}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <path
-      class="frame"
-      d={path(frame)}
+      class={['frame', { other: f.at !== studio.below }]}
+      d={path(edges(f.p, f.tall))}
       tabindex="0"
       role="application"
-      aria-label={t('Picture on the wall, {0}. Arrow keys move it, plus and minus change its size.', size)}
-      onpointerdown={(e) => grab(e, 'move')}
+      aria-label={t('Picture on the wall, {0}. Arrow keys move it, plus and minus change its size.', `${f.name}, ${(f.p.width / 10).toFixed(0)} × ${(f.tall / 10).toFixed(0)} cm`)}
+      onfocus={() => !drag && studio.pick(f.at)}
+      onpointerdown={(e) => {
+        if (e.button === 0 && !room.overSwitch(e)) studio.pick(f.at);
+        grab(e, 'move');
+      }}
       onpointermove={pull}
       onpointerup={drop}
       onpointercancel={drop}
       onkeydown={key}
     />
+  {/each}
+  {#if pl.layout === 'flat'}
     {#if top}
       <line x1={top.a[0]} y1={top.a[1]} x2={top.b[0]} y2={top.b[1]} />
       <circle
@@ -232,6 +253,10 @@
     cursor: grab;
     transition: opacity var(--quick);
     touch-action: none;
+  }
+  .frame.other {
+    stroke: var(--soft);
+    stroke-dasharray: 5 5;
   }
   .frame:hover,
   .dragging .frame,

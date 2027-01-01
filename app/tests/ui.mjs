@@ -2,6 +2,7 @@
 // whether the page is still whole: npm test. Needs Chrome, nothing else.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -52,7 +53,7 @@ function helpers() {
 }
 
 /** One Chrome with the page open. */
-async function open({ width, height, graphics, lang = 'en' }) {
+async function open({ width, height, graphics, lang = 'en', url = `file://${app}/dist/index.html` }) {
   const dir = fs.mkdtempSync(path.join(tmp, 'chrome-'));
   const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, `--window-size=${width},${height}`, '--no-first-run', '--allow-file-access-from-files', '--disable-gpu',
     ...(graphics ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--disable-3d-apis']), ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: 'ignore' });
@@ -92,7 +93,7 @@ async function open({ width, height, graphics, lang = 'en' }) {
   await t.send('Browser.setDownloadBehavior', { behavior: 'deny', eventsEnabled: true });
   // Controls are found by their English names, whatever this computer speaks.
   await t.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('shadowgrove-lang', '${lang}')` });
-  await t.send('Page.navigate', { url: `file://${app}/dist/index.html` });
+  await t.send('Page.navigate', { url });
   await t.until('the page', () => !!document.querySelector('.tab'));
   await t.ask(helpers);
   return t;
@@ -140,7 +141,7 @@ async function sidebar(run, { mode, ...size }) {
       }
       if (was.type === 'number') { await t.ask((k) => ui.find(k).select(), key); await t.type('1'); if (+(await t.ask((k) => ui.state(k), key)).value < was.min) return 'goes below its smallest'; await t.ask((k) => ui.find(k).select(), key); await t.type(was.value); }
       if (FILES.test(key)) for (let i = 0; t.downloads === files; i++) { if (i > 400) return 'saves nothing'; await wait(100); }
-      if (/Open a project|own picture|another picture/.test(key) && t.choosers === choosers) return 'asks for no file';
+      if (/Open a project|own picture|another picture|Add a picture/.test(key) && t.choosers === choosers) return 'asks for no file';
       if (FILES.test(key)) await t.until('the files', () => !document.querySelector('.button.main:disabled'));
     });
     if (await t.ask(() => !!document.querySelector('dialog[open]'))) await t.ask(() => document.querySelector('dialog[open]').close());
@@ -226,6 +227,100 @@ async function guide(t, at) {
   await at('links', () => t.ask(() => { const bad = [...document.querySelectorAll('a')].filter((a) => !/^(https|mailto):/.test(a.href)); return bad.length ? `${bad.length} lead nowhere` : ''; }));
 }
 
+/** Hands files to the last file input that `selector` finds. */
+async function give(t, selector, file) {
+  const { root } = await t.send('DOM.getDocument', { depth: 0 }), { nodeId } = await t.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+  await t.send('DOM.setFileInputFiles', { nodeId, files: [file] });
+}
+const ready = (t) => t.until('the lamp', () => !document.querySelector('.work.busy') && !document.querySelector('.foot .main')?.disabled);
+/** Closes what is open; the page hears of it a moment later. */
+const shut = async (t) => { await t.ask(() => document.querySelector('dialog[open]').close()); await wait(50); };
+
+/** What is done with more than one control: text, several pictures, pasting, kept lamps, the photo of the wall. */
+async function together(run, size) {
+  const t = await open({ ...size, graphics: false }), at = step(t, run), on = pressing(t);
+  const kept = () => t.ask(() => JSON.parse(localStorage.getItem('shadowgrove') ?? '{}'));
+  await ready(t);
+  await at('a text on top of the picture', async () => {
+    await press(t, 'Add text'); await t.until('the text field', () => !!document.querySelector('.tab textarea'));
+    await t.ask(() => { const e = document.querySelector('.tab textarea'); e.focus(); e.select(); }); await t.send('Input.insertText', { text: 'Lina & Tom' });
+    await t.until('the text in the list', () => document.querySelector('.tab').innerText.includes('Lina & Tom')); await ready(t); await wait(700);
+    const p = await kept(); if (p.source.text !== 'Lina & Tom' || p.others?.length !== 1) return `keeps ${JSON.stringify(p.source)} and ${p.others?.length} others`;
+  });
+  await at('another picture worked on while one is still being drawn', async () => {
+    const faces = () => t.ask(() => [...document.querySelectorAll('.pick canvas')].map((c) => c.toDataURL())), was = await faces();
+    await on('.pick'); await wait(200); await ready(t); // the lower one, the tree
+    await t.ask(() => { ui.find('Another one').click(); document.querySelector('.pick').click(); }); await wait(600); await ready(t); await wait(500);
+    const now = await faces(); if (now[0] !== was[0]) return 'the text has become another picture'; if (now[1] === was[1]) return 'the tree is still the same';
+    if ((await kept()).source.text !== 'Lina & Tom') return 'the text is not the one worked on';
+  });
+  await at('undo takes the text away again', async () => { for (let i = 0; i < 8 && (await kept()).others?.length; i++) { await press(t, 'Undo'); await wait(400); } if ((await kept()).others?.length) return 'does not'; await ready(t); });
+  await at('a picture pasted with Ctrl+V', async () => {
+    await t.ask(() => { const d = new DataTransfer(); d.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M1 1h7v7h-7z"/></svg>'], 'pasted.svg', { type: 'image/svg+xml' })); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); });
+    for (let i = 0; (await kept()).source?.name !== 'pasted.svg'; i++) { if (i > 80) return 'does not arrive'; await wait(100); }
+    await ready(t);
+  });
+  await at('my lamps', async () => {
+    const first = (await kept()).spec.half, dialog = async () => { await press(t, 'My lamps'); await wait(300); }, names = () => t.ask(() => [...document.querySelectorAll('dialog li input')].map((i) => i.value));
+    await dialog(); await press(t, 'Keep this lamp'); await t.until('the lamp kept', () => document.querySelectorAll('dialog li').length === 1); await shut(t);
+    await press(t, 'Step: Lamp'); await press(t, 'Width of the shade', 0.8); await ready(t); await wait(600);
+    if ((await kept()).spec.half === first) return 'the width did not change';
+    await dialog(); await press(t, 'Keep as another lamp'); await t.until('two lamps', () => document.querySelectorAll('dialog li').length === 2);
+    if ((await names()).join() !== 'pasted,pasted') return `are called ${await names()}`;
+    await on('dialog li:last-child .face'); await t.until('the dialog to close', () => !document.querySelector('dialog[open]')); await wait(700);
+    if ((await kept()).spec.half !== first) return 'the first one does not come back';
+    const mine = () => t.ask(() => localStorage.getItem('shadowgrove-lamp')), opened = await mine(); await press(t, 'Undo'); await wait(600);
+    if ((await kept()).spec.half === first || (await mine()) === opened) return 'after undo the lamp from before is taken for the one just opened';
+    await press(t, 'Redo'); await wait(600); if ((await mine()) !== opened) return 'redo does not lead back to the lamp opened';
+    await dialog(); await on('dialog li:last-child .icon'); await press(t, 'Delete'); await t.until('one lamp', () => document.querySelectorAll('dialog li').length === 1); await shut(t);
+  });
+  await at('reset keeps a corner lamp a corner lamp', async () => {
+    await press(t, 'Where the picture appears: Corner'); await ready(t); await wait(600); const was = (await kept()).spec; await press(t, 'Width of the shade', 0.9); await ready(t);
+    await press(t, 'Reset to defaults'); await ready(t); await wait(600); const { spec } = await kept();
+    if (spec.half === was.half && was.half !== 50) return 'the width stays'; if (spec.mode !== 'corner' || spec.led_height !== was.led_height) return `leaves ${spec.mode} with the light at ${spec.led_height}`;
+    await press(t, 'Where the picture appears: Wall'); await ready(t);
+  });
+  await at('the photo of a wall', async () => {
+    const photo = `${app}/public/icon-192.png`;
+    await press(t, 'Step: Lamp'); await press(t, 'See it on your own wall'); await wait(200); await give(t, 'dialog input[type=file]', photo); await t.until('the photo', () => !!document.querySelector('dialog image'));
+    const was = await t.ask(() => document.querySelector('dialog g.lamp').getAttribute('transform')), p = await t.ask(() => { const r = document.querySelector('dialog g.lamp rect').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    await t.drag(...p, 60, 20); if ((await t.ask(() => document.querySelector('dialog g.lamp').getAttribute('transform'))) === was) return 'the lamp cannot be placed on it';
+    await press(t, 'Show it'); await wait(300); await press(t, 'See it on your own wall'); await t.until('the photo again', () => !!document.querySelector('dialog image')); await press(t, 'Back to the plain wall'); await wait(200);
+  });
+  await t.close(); return 7;
+}
+
+/** As on the internet: it still opens when there is none, and says so when there is something newer. */
+async function online(run, size) {
+  const dist = path.join(tmp, 'site'); fs.cpSync(`${app}/dist`, dist, { recursive: true });
+  const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+  let ill = false;
+  const server = http.createServer((q, r) => { if (ill) return r.writeHead(503).end('ill'); const f = path.join(dist, q.url === '/' ? 'index.html' : path.basename(q.url)); if (!fs.existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { 'content-type': TYPES[path.extname(f)] ?? 'application/octet-stream' }).end(fs.readFileSync(f)); });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const t = await open({ ...size, graphics: false, url: `http://127.0.0.1:${server.address().port}/` }), at = step(t, run);
+  const again = async () => { await t.until('the page', () => document.readyState === 'complete' && !!document.querySelector('.tab')); await t.ask(helpers); };
+  await ready(t);
+  await at('it can be installed', async () => { await t.until('the worker', () => navigator.serviceWorker.ready.then((r) => !!r.active)); await wait(500); const { installabilityErrors: e } = await t.send('Page.getInstallabilityErrors'); return e.map((e) => e.errorId).filter((e) => e !== 'in-incognito').join(); });
+  await at('a newer version', async () => {
+    await press(t, 'Step: Lamp'); await press(t, 'Width of the shade', 0.8);
+    const half = (await t.ask(() => ui.state('Width of the shade'))).value;
+    fs.writeFileSync(path.join(dist, 'version.json'), '{"build":"newer"}');
+    await t.ask(() => { const now = Date.now(); Date.now = () => now + 120_000; document.dispatchEvent(new Event('visibilitychange')); });
+    await t.until('the hint', () => !!document.querySelector('.update')); await t.ask(() => { window.old = true; document.querySelector('.update .button').click(); });
+    await t.until('the page again', () => !window.old && !!document.querySelector('dialog[open]')); await again(); await shut(t); await ready(t);
+    await press(t, 'Step: Lamp'); if ((await t.ask(() => ui.state('Width of the shade'))).value !== half) return 'the lamp is not as it was';
+  });
+  await at('a server in trouble, after a look at the icon', async () => {
+    const here = await t.ask(() => location.href); await t.send('Page.navigate', { url: `${here}icon-192.png` }); await wait(600);
+    ill = true; await t.send('Page.navigate', { url: here }); await wait(300); await again(); await ready(t); ill = false;
+  });
+  await at('without internet', async () => {
+    server.closeAllConnections(); await new Promise((ok) => server.close(ok));
+    await t.ask(() => { window.old = true; }); await t.send('Page.reload'); await t.until('the page', () => !window.old && !!document.querySelector('.tab')); await again(); await ready(t);
+  });
+  server.close(); await t.close(); return 4;
+}
+
 /** Every language: picked with the flag, nothing runs out of its place, on a large window and a phone. */
 async function languages(run, size) {
   const t = await open({ ...size, graphics: false }), at = step(t, run), on = pressing(t);
@@ -255,14 +350,15 @@ async function languages(run, size) {
     if ((await t.ask(() => document.documentElement.lang)).slice(0, 2) !== lang || (await t.ask(() => localStorage.getItem('shadowgrove-lang'))) !== lang) return 'is not chosen';
     const bad = [];
     for (const i of [2, 1, 0]) { const p = await t.ask((i) => ui.place(document.querySelectorAll('aside > fieldset input')[i]), i); if (p.why) return p.why; await t.click(p.x, p.y); bad.push(await cut()); await shot(`${lang}-${i}`); }
-    await on('.foot .main'); bad.push(await cut()); await shot(`${lang}-guide`); await t.ask(() => document.querySelector('dialog[open]').close());
+    await on('.foot .main'); bad.push(await cut()); await shot(`${lang}-guide`); await shut(t);
+    for (const [what, sel] of [['lamps', 'header .tool:nth-of-type(3)'], ['news', '.foot button:nth-of-type(2)'], ['trouble', '.foot button:nth-of-type(3)']]) { await on(sel); await wait(80); bad.push(await cut()); await shot(`${lang}-${what}`); await shut(t); }
     return bad.filter(Boolean).join('; ');
   });
   await t.close(); return names.length;
 }
 
 const big = { width: 1300, height: 900 }, phone = { width: 390, height: 844 };
-const runs = { wall: () => sidebar('wall', { ...big, mode: 'Wall' }), corner: () => sidebar('corner', { ...big, mode: 'Corner' }), ceiling: () => sidebar('ceiling', { ...big, mode: 'Ceiling' }), phone: () => sidebar('phone', { ...phone, mode: 'Wall' }), stage: () => stage('stage', big), guide: () => stage('guide', big), languages: () => languages('languages', big), languagesPhone: () => languages('languagesPhone', phone) };
+const runs = { wall: () => sidebar('wall', { ...big, mode: 'Wall' }), corner: () => sidebar('corner', { ...big, mode: 'Corner' }), ceiling: () => sidebar('ceiling', { ...big, mode: 'Ceiling' }), phone: () => sidebar('phone', { ...phone, mode: 'Wall' }), stage: () => stage('stage', big), guide: () => stage('guide', big), together: () => together('together', big), online: () => online('online', big), languages: () => languages('languages', big), languagesPhone: () => languages('languagesPhone', phone) };
 const only = process.argv.slice(2), t0 = Date.now();
 const run = async ([n, f]) => { try { console.log(`${n}: ${await f()} controls, ${Math.round((Date.now() - t0) / 1000)} s`); } catch (e) { problems.push(`${n}: ${e.message}`); } };
 const chosen = Object.entries(runs).filter(([n]) => !only.length || only.includes(n));

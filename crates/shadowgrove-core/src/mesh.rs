@@ -93,6 +93,38 @@ impl TriMesh {
         m
     }
 
+    /// Outlines between w = 0 and w = 1, with a sign cut into the side at 0, `deep` down. The sign's outlines run
+    /// like the others and lie well inside.
+    pub fn engraved(loops: &[Loop], sign: &[Loop], deep: f64) -> TriMesh {
+        let mut m = TriMesh::default();
+        // The points of some outlines at one height: their numbers, and the faces between them.
+        let layer = |m: &mut TriMesh, loops: &[Loop], w: f64| -> Vec<Vec<u32>> {
+            loops.iter().map(|l| l.iter().map(|p| { m.positions.push([p[0], p[1], w]); m.positions.len() as u32 - 1 }).collect()).collect()
+        };
+        let flat = |loops: &[&Loop], ids: &[&Vec<u32>]| -> Vec<[u32; 3]> {
+            let ids: Vec<u32> = ids.iter().flat_map(|l| l.iter().copied()).collect();
+            let polys = loops.iter().map(|l| l.iter().map(|p| Vec2::new(p[0], p[1])).collect()).collect();
+            triangulate(&polys, -1.0, true).iter().map(|t| [t.x, t.y, t.z].map(|i| ids[i as usize])).collect()
+        };
+        let walls = |low: &[Vec<u32>], high: &[Vec<u32>]| -> Vec<[u32; 3]> {
+            let pairs = low.iter().zip(high).flat_map(|(a, b)| (0..a.len()).map(move |i| (i, (i + 1) % a.len())).map(move |(i, j)| (a[i], a[j], b[i], b[j])));
+            pairs.flat_map(|(a, b, c, d)| [[a, b, d], [a, d, c]]).collect()
+        };
+        let (low, high) = (layer(&mut m, loops, 0.0), layer(&mut m, loops, 1.0));
+        let (rim, floor) = (layer(&mut m, sign, 0.0), layer(&mut m, sign, deep));
+        let back = |[a, b, c]: [u32; 3]| [a, c, b];
+        // Round the sign its outlines are holes: they run the other way there.
+        let holes: Vec<Loop> = sign.iter().map(|l| l.iter().rev().copied().collect()).collect();
+        let hole_ids: Vec<Vec<u32>> = rim.iter().map(|l| l.iter().rev().copied().collect()).collect();
+        let face = flat(&loops.iter().chain(&holes).collect::<Vec<_>>(), &low.iter().chain(&hole_ids).collect::<Vec<_>>());
+        m.triangles.extend(face.into_iter().map(back));
+        m.triangles.extend(flat(&loops.iter().collect::<Vec<_>>(), &high.iter().collect::<Vec<_>>()));
+        m.triangles.extend(flat(&sign.iter().collect::<Vec<_>>(), &floor.iter().collect::<Vec<_>>()).into_iter().map(back));
+        m.triangles.extend(walls(&low, &high));
+        m.triangles.extend(walls(&rim, &floor).into_iter().map(back));
+        m
+    }
+
     /// Cuts every triangle where `along` passes a whole number, so what follows can bend the
     /// mesh there. Neighbours are cut alike: a closed mesh stays closed.
     pub fn cut(&mut self, along: impl Fn([f64; 3]) -> f64) {

@@ -9,26 +9,19 @@
   import { onMount } from 'svelte';
   import { engine } from '../lib/engine';
   import { t } from '../lib/i18n.svelte';
-  import { paint } from '../lib/picture';
+  import { patternNames } from '../lib/names';
+  import { letters, paint } from '../lib/picture';
   import { isRing, studio } from '../lib/state.svelte';
-  import { PATTERNS } from '../lib/types';
+  import { FONTS, PATTERNS, type Font } from '../lib/types';
   import Choice from './Choice.svelte';
   import Icon from './Icon.svelte';
+  import Pictures from './Pictures.svelte';
   import Slider from './Slider.svelte';
   import Toggle from './Toggle.svelte';
 
   let { onfit }: { onfit: () => void } = $props();
 
-  const NAMES: Record<PatternKind, string> = $derived({
-    tree: t('Tree of life'),
-    mandala: t('Mandala'),
-    stars: t('Night sky'),
-    cells: t('Leaded glass'),
-    leaves: t('Leaves'),
-    skyline: t('Skyline'),
-    forest: t('Forest'),
-    mountains: t('Mountains'),
-  });
+  const NAMES = $derived(patternNames());
 
   let thumbs = $state.raw(drawn);
   let over = $state(false);
@@ -41,7 +34,7 @@
 
   onMount(async () => {
     for (const kind of PATTERNS) {
-      drawn = { ...drawn, [kind]: drawn[kind] ?? (await engine.thumb({ kind, seed: 1, detail: 0.3 })) };
+      drawn = { ...drawn, [kind]: drawn[kind] ?? (await engine.pattern({ kind, seed: 1, detail: 0.3 })) };
       thumbs = drawn;
     }
   });
@@ -55,6 +48,20 @@
     const data = new Uint8Array(w * ink.h);
     for (let y = 0; y < ink.h; y++) data.set(ink.data.subarray(y * ink.w + 900, y * ink.w + 900 + w), y * w);
     return { w, h: ink.h, data, round: 0 };
+  }
+
+  const FONT_NAMES: Record<Font, string> = $derived({ plain: t('Simple'), round: t('Round'), script: t('Handwritten'), serif: t('Elegant'), stencil: t('Stencil') });
+  const lowest = $derived(studio.below === 0);
+
+  /** Locked, the two switch together and stay to each other as they are. */
+  function tone(what: 'invert' | 'surround') {
+    const p = s.placement;
+    p[what] = !p[what];
+    if (studio.linked && lowest) {
+      const other = what === 'invert' ? 'surround' : 'invert';
+      p[other] = !p[other];
+    }
+    studio.changed();
   }
 
   function take(files: FileList | null | undefined) {
@@ -72,7 +79,7 @@
   ondragleave={() => (over = false)}
   ondrop={(e) => {
     e.preventDefault();
-    e.stopPropagation();
+    // The page clears its own sign that something is being dropped, and leaves the file to this.
     over = false;
     take(e.dataTransfer?.files);
   }}
@@ -95,6 +102,35 @@
     e.currentTarget.value = '';
   }}
 />
+
+{#if src.type === 'text'}
+  <div class="text">
+    <label for="words">{t('Your text')}</label>
+    <!-- An empty field is no picture: the last text stays until something is typed again. -->
+    <textarea
+      id="words"
+      rows="2"
+      maxlength="200"
+      spellcheck="false"
+      value={src.text}
+      oninput={(e) => {
+        const text = e.currentTarget.value;
+        if (text.trim() && studio.source.type === 'text') void studio.setSource({ ...studio.source, text });
+      }}
+    ></textarea>
+    <fieldset class="fonts">
+      <legend class="sr">{t('Font')}</legend>
+      {#each FONTS as font (font)}
+        <label class={{ on: src.font === font }} title={FONT_NAMES[font]}>
+          <input class="sr" type="radio" name="font" checked={src.font === font} aria-label={FONT_NAMES[font]} onchange={() => studio.setSource({ ...src, font })} />
+          <span style:font={letters(font, 21)}>Ag</span>
+        </label>
+      {/each}
+    </fieldset>
+  </div>
+{:else}
+  <button class="button" onclick={() => studio.setSource({ type: 'text', text: t('Hello'), font: 'plain' })}><Icon name="letters" /> {t('Write a name or a text')}</button>
+{/if}
 
 {#if src.type === 'image' && studio.ink?.uneven}
   <Toggle
@@ -149,6 +185,8 @@
   </div>
 {/if}
 
+<Pictures />
+
 <Choice
   label={t('Arrangement')}
   value={s.placement.layout}
@@ -161,24 +199,34 @@
     studio.changed();
   }}
 />
-<Toggle
-  label={t('Swap light and dark')}
-  checked={s.placement.invert}
-  onpick={(v) => {
-    s.placement.invert = v;
-    studio.changed();
-  }}
-/>
-<Toggle
-  label={t('Darken around the picture')}
-  hint={t('Everything outside the picture becomes shadow. The shade goes on up past the light.')}
-  checked={s.placement.surround}
-  onpick={(v) => {
-    s.placement.surround = v;
-    studio.changed();
-  }}
-/>
-{#if !ceiling && !s.placement.surround}
+<div class="pair">
+  <Toggle label={t('Swap light and dark')} hint={lowest ? '' : t('This one then cuts light out of the shadow behind it.')} checked={s.placement.invert} onpick={() => tone('invert')} />
+  {#if lowest}
+    <button
+      class={['link', { on: studio.linked }]}
+      aria-pressed={studio.linked}
+      aria-label={t('Switch both together')}
+      title={studio.linked ? t('Both switch together. Click to switch them one by one.') : t('Each switches on its own. Click to switch both together.')}
+      onclick={() => studio.setLinked(!studio.linked)}><Icon name={studio.linked ? 'lock' : 'unlock'} size={18} /></button>
+    <Toggle
+      label={t('Darken around the picture')}
+      hint={t('Everything outside the picture becomes shadow. The shade goes on up past the light.')}
+      checked={s.placement.surround}
+      onpick={() => tone('surround')}
+    />
+  {:else}
+    <Toggle
+      label={t('Cover what is behind it')}
+      hint={t('Inside its frame only this picture counts. Off: its shadow is added to the others.')}
+      checked={s.placement.hides}
+      onpick={(v) => {
+        s.placement.hides = v;
+        studio.changed();
+      }}
+    />
+  {/if}
+</div>
+{#if !ceiling && !studio.layers[0].placement.surround}
   <Toggle
     label={t('Black out the rest')}
     hint={t('The shade goes on up past the light, so light only leaves through the picture. Posts in the corners, two bridges wide, hold the upper part; you see them as lines on the wall.')}
@@ -308,6 +356,88 @@
       opacity: 0;
       transform: scale(0.85);
     }
+  }
+  .text {
+    display: grid;
+    gap: 8px;
+  }
+  .text > label {
+    font-size: inherit;
+    text-align: left;
+    color: inherit;
+  }
+  textarea {
+    width: 100%;
+    min-height: 62px;
+    padding: 10px 12px;
+    resize: vertical;
+    font: inherit;
+    font-size: 16px;
+    color: var(--text);
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .fonts {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+  }
+  .fonts label {
+    display: grid;
+    place-items: center;
+    height: 44px;
+    border-radius: 10px;
+    background: var(--raised);
+  }
+  .fonts label.on {
+    background: var(--key);
+    color: var(--on-key);
+  }
+  .fonts label:has(:focus-visible) {
+    outline: 2px solid var(--text);
+    outline-offset: 1px;
+  }
+  /* The lock sits between the two switches it ties together. */
+  .pair {
+    display: grid;
+    gap: 2px;
+  }
+  .link {
+    position: relative;
+    justify-self: end;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 32px;
+    color: var(--soft);
+    transition: color var(--quick);
+  }
+  .link::before,
+  .link::after {
+    content: '';
+    position: absolute;
+    width: 1.6px;
+    height: 7px;
+    background: currentColor;
+    opacity: 0;
+    transition: opacity var(--quick);
+  }
+  .link::before {
+    top: -1px;
+  }
+  .link::after {
+    bottom: -1px;
+  }
+  .link.on {
+    color: var(--key);
+  }
+  .link.on::before,
+  .link.on::after {
+    opacity: 1;
+  }
+  .link:hover {
+    color: var(--text);
   }
   .with {
     display: grid;

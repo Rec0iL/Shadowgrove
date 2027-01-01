@@ -6,6 +6,7 @@
 
   const s = $derived(shade.spec);
   const kit = $derived(shade.kit);
+  const three = $derived(s.led_kind === 'star');
   const parts = $derived([...base.parts, ...shade.parts].filter((p) => p.group !== 'loose'));
   const grams = $derived(Math.round(parts.reduce((a, p) => a + p.grams, 0)));
   const mm = (v: number) => `${+v.toFixed(1)}`;
@@ -91,21 +92,29 @@
     {@render across(18, 92, l, mm(s.tube_length))}
     {@render across(176 - o / 2, 92, o, t('Ø {0}, in {1}', mm(s.tube_outer), mm(s.tube_inner)))}
   {:else if id === 'holder'}
-    <rect x="10" y="22" width="120" height="66" rx="3" />
-    {#each [27, 57] as y, i (y)}
-      <rect x="20" {y} width="96" height="27" rx="3" /><path d={i ? `M20 ${y + 9}h-4v9h4` : `M116 ${y + 9}h4v9h-4`} />
-      <text x={i ? 28 : 102} y={y + 18}>+</text><text x={i ? 102 : 28} y={y + 18}>−</text>
+    {const [n, wide, tall, deep] = $derived(three ? (s.cells === 'aaa' ? [3, 54, 38, 14] : [3, 60, 49, 16]) : [2, 60, 33, 16])}
+    {const k = $derived(Math.min(120 / wide, 76 / tall))}
+    {const [w, h, d] = $derived([wide * k, tall * k, deep * k])}
+    {const row = $derived((h - 8) / n)}
+    <rect x="10" y="14" width={w} height={h} rx="3" />
+    {#each { length: n } as _, i (i)}
+      {const y = $derived(18 + i * row)}
+      {const way = $derived(i % 2)}
+      <rect x="20" {y} width={w - 24} height={row - 2} rx="3" /><path d={way ? `M20 ${y + row * 0.3}h-4v${row * 0.35}h4` : `M${w - 4} ${y + row * 0.3}h4v${row * 0.35}h-4`} />
+      <text x={way ? 28 : w - 18} y={y + row / 2 + 3}>+</text><text x={way ? w - 18 : 28} y={y + row / 2 + 3}>−</text>
     {/each}
-    <path class="light" d="M124 22c0-12 8-12 14-14M116 22c0-14 10-16 20-18" />
-    <rect x="156" y="22" width="33" height="66" rx="2" /><circle class="hidden" cx="173" cy="40" r="14" /><circle class="hidden" cx="173" cy="71" r="14" />
-    {@render across(10, 98, 120, t('{0} at most', 60))}
-    {@render across(156, 98, 33, '16')}
-    {@render down(196, 22, 66, '33')}
+    <path class="light" d="M{w + 4} 14c0-8 8-8 14-10M{w - 4} 14c0-10 10-12 20-12" />
+    <rect x="156" y="14" width={d} height={h} rx="2" />
+    {#each { length: n } as _, i (i)}<circle class="hidden" cx={156 + d / 2} cy={18 + (i + 0.5) * row - 1} r={Math.min(row, d) / 2 - 2} />{/each}
+    {@render across(10, h + 22, w, t('{0} at most', wide))}
+    {@render across(156, h + 22, d, `${deep}`)}
+    {@render down(162 + d, 14, h, `${tall}`)}
   {:else if id === 'cells'}
-    <rect x="34" y="36" width="126" height="36" rx="4" /><path d="M160 47h6v14h-6M128 36v36" />
-    <text x="142" y="58">+</text><text x="44" y="58">−</text><text x="86" y="58" text-anchor="middle">AA 1.5 V</text>
-    {@render across(34, 86, 132, '50.5')}
-    {@render down(180, 36, 36, 'Ø 14')}
+    {const aaa = $derived(three && s.cells === 'aaa')}
+    <rect x="34" y={aaa ? 41 : 36} width="126" height={aaa ? 26 : 36} rx="4" /><path d="M160 47h6v14h-6" /><path d={aaa ? 'M128 41v26' : 'M128 36v36'} />
+    <text x="142" y="58">+</text><text x="44" y="58">−</text><text x="86" y="58" text-anchor="middle">{aaa ? 'AAA' : 'AA'} 1.5 V</text>
+    {@render across(34, 86, 132, aaa ? '44.5' : '50.5')}
+    {@render down(180, aaa ? 41 : 36, aaa ? 26 : 36, aaa ? 'Ø 10' : 'Ø 14')}
   {:else if id === 'usb' && s.usb_mount === 'plate'}
     {const k = $derived(Math.min(104 / s.usb_width, 60 / s.usb_height))}
     {const [w, h, deep] = $derived([s.usb_width * k, s.usb_height * k, s.usb_thickness * k])}
@@ -128,7 +137,7 @@
   {:else if id === 'resistor'}
     <path d="M14 56h54M152 56h54" /><path d="M68 56c0-20 14-18 22-14h40c8-4 22-6 22 14s-14 18-22 14H90c-8 4-22 6-22-14z" />
     <path class="thin" d="M84 42v28M98 42v28M112 42v28M136 41v30" />
-    <text x="110" y="98" text-anchor="middle">{s.led_kind === 'star' ? 47 : t('{0} to {1}', 100, 150)} Ω</text>
+    <text x="110" y="98" text-anchor="middle">{s.led_kind === 'star' ? (s.power === 'battery' ? 33 : 47) : t('{0} to {1}', 100, 150)} Ω</text>
   {:else if id === 'magnets'}
     {const k = $derived(48 / s.magnet_d)}
     <path class="axis" d="M66 20v72M30 56h72" />
@@ -167,6 +176,7 @@
       <li><span>{say(p.name)}</span><span class="note">{p.size.map((v) => v.toFixed(0)).join(' × ')} mm</span><span class="note g">{Math.round(p.grams)} g</span></li>
     {/each}
   </ul>
+  <p class="note test">{t('If you like: a small test print shows beforehand whether the switch, the magnets and the LED fit as your printer makes them. It is under Print. The usual sizes are set already.')}</p>
 </div>
 
 <style>
@@ -254,6 +264,10 @@
     color: var(--soft);
     font-size: 13px;
     text-wrap: pretty;
+  }
+  .test {
+    max-width: 560px;
+    margin-top: 18px;
   }
   .printed {
     max-width: 560px;

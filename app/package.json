@@ -8,12 +8,16 @@
     "engine:release": "cd .. && cargo build --release -p shadowgrove-web --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/release/shadowgrove_web.wasm app/src/lib/engine.wasm",
     "dev": "vite",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "node --test tests/picture.test.ts tests/texts.test.ts && node tests/ui.mjs",
+    "test": "node --test tests/picture.test.ts tests/project.test.ts tests/texts.test.ts && node tests/ui.mjs",
     "build": "npm run engine:release && vite build"
   },
   "devDependencies": {
+    "@fontsource-variable/fredoka": "^6.0.1",
     "@fontsource-variable/red-hat-display": "^6.0.0",
     "@fontsource-variable/red-hat-text": "^6.0.0",
+    "@fontsource/abril-fatface": "^6.0.0",
+    "@fontsource/pacifico": "^6.0.2",
+    "@fontsource/saira-stencil-one": "^6.0.1",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/three": "^0.188.0",
     "svelte": "^5.63.0",

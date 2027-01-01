@@ -107,16 +107,16 @@ fn describe(parts: &[Part], bed: [f64; 3]) -> (Value, Vec<u8>) {
     (json!(heads), body)
 }
 
-/// The picture as 8-bit darkness, rows from the top.
+/// The picture as 8-bit darkness, rows from the top. `round` as in `Picture`.
 ///
 /// # Safety
 /// `ptr` must come from `reserve(w * h)`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn set_picture(ptr: *mut u8, w: usize, h: usize) -> u64 {
+pub unsafe extern "C" fn set_picture(ptr: *mut u8, w: usize, h: usize, round: f64) -> u64 {
     let bytes = unsafe { take(ptr, w * h) };
     match Picture::from_bytes(w, h, &bytes) {
         Some(p) => {
-            STATE.with_borrow_mut(|s| s.picture = p);
+            STATE.with_borrow_mut(|s| s.picture = Picture { round, ..p });
             answer(&json!({}), &[])
         }
         None => failed("The picture is empty."),
@@ -183,7 +183,7 @@ pub unsafe extern "C" fn build(what: u32, ptr: *mut u8, len: usize) -> u64 {
     })
 }
 
-/// A file from what was built last. `what`: "guide", "bundle" with the guide from its second line on, "shade", "base", "test", or a part's file name.
+/// A file from what was built last. `what`: "guide", "bundle" with the guide from its second line on and, after a zero, the page's project, "shade", "base", "test", or a part's file name.
 ///
 /// # Safety
 /// `ptr` must come from `reserve(len)`.
@@ -199,7 +199,7 @@ pub unsafe extern "C" fn file(ptr: *mut u8, len: usize) -> u64 {
         let (what, guide) = what.split_once('\n').unwrap_or((&what, ""));
         let made = match what {
             "guide" => Ok(("ASSEMBLY.md".to_string(), export::assembly(&s.spec, &every).into_bytes())),
-            "bundle" => export::bundle(&every, guide).map(|b| ("shadowgrove-lamp.zip".to_string(), b)),
+            "bundle" => guide.split_once('\0').map_or_else(|| export::bundle(&every, guide, ""), |(guide, project)| export::bundle(&every, guide, project)).map(|b| ("shadowgrove-lamp.zip".to_string(), b)),
             "shade" => export::threemf(&shade).map(|b| ("shadowgrove-shade.3mf".into(), b)),
             "base" => export::threemf(&base).map(|b| ("shadowgrove-base.3mf".into(), b)),
             "test" => Ok(("shadowgrove-test-print.stl".into(), s.test.iter().map(|p| export::stl(&p.printed())).next().unwrap_or_default())),

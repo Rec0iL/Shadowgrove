@@ -8,7 +8,7 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, SQRT_2, TAU};
 use manifold_rust::linalg::{Mat3x4, Vec2, Vec3};
 use manifold_rust::manifold::Manifold as Solid;
 
-use crate::base::{BAY, BAY_TOP, BAY_WALL, BOSS, FRAME, SKIN, STEM, all, bore, switch_hole, cuboid, lift, rod, tab_wall, towards, usb_seat};
+use crate::base::{BAY_WALL, BOSS, FRAME, SKIN, STEM, all, bore, switch_hole, cuboid, lift, rod, tab_wall, towards, usb_seat};
 use crate::spec::{COVER, FLOOR, Power, Spec};
 
 /// The stem stands this far out of the fold, where there is room for it.
@@ -21,7 +21,9 @@ const MITRE: f64 = 2.4;
 const PEGS: [f64; 2] = [24.0, 36.0];
 const PEG_Z: f64 = 14.0;
 /// From the fold to the battery holder, along the wall: its box stays clear of the stem.
-pub const BAY_IN: f64 = BAY_TOP + SQRT_2 * (STEM + 0.4) + BAY_WALL;
+pub fn bay_in(s: &Spec) -> f64 {
+    s.bay_top() + SQRT_2 * (STEM + 0.4) + BAY_WALL
+}
 
 impl Spec {
     /// The base's lower and upper tip are cut flat for what sits in them: how far out that is.
@@ -45,7 +47,7 @@ impl Spec {
 pub fn least_half(s: &Spec) -> f64 {
     let button = s.button_side() + FLOOR + s.switch_deep() + STEM + 2.6;
     let power = if s.power == Power::Battery {
-        (BAY_IN + BAY[1] + BAY_WALL) / SQRT_2 + BAY[0] / 2.0 + BAY_WALL
+        (bay_in(s) + s.bay()[1] + BAY_WALL) / SQRT_2 + s.bay()[0] / 2.0 + BAY_WALL
     } else {
         s.usb_side() + s.usb_deep() + 1.0 + PEGS[1] + 3.0
     };
@@ -93,7 +95,7 @@ const WHOLE: [f64; 2] = [f64::INFINITY; 2];
 /// Where a screw holds each half: along its wall, and up.
 pub fn hook(s: &Spec) -> [f64; 2] {
     // Beside the battery holder only the space above it is free.
-    if s.power == Power::Battery { [19.0, BAY[0] / 2.0 + BAY_WALL + 14.0] } else { [40.0, 12.0] }
+    if s.power == Power::Battery { [19.0, s.bay()[0] / 2.0 + BAY_WALL + 14.0] } else { [40.0, 12.0] }
 }
 
 /// A round thing that stands on the cover, at a magnet's place on it. Heights from the cover's top.
@@ -117,9 +119,9 @@ fn usb_room(s: &Spec, side: f64) -> Solid {
     towards(cuboid([face - s.usb_deep() - 2.0, -side, s.usb_bench()], [face - FLOOR, side, 200.0]), -FRAC_PI_2)
 }
 
-fn bay(way: f64, more: f64, z0: f64, z1: f64) -> Solid {
-    let (a, b) = (way * (BAY_IN - more), way * (BAY_IN + BAY[1] + more));
-    on_wall(cuboid([a.min(b), -BAY[0] / 2.0 - more, z0], [a.max(b), BAY[0] / 2.0 + more, z1]), way)
+fn bay(s: &Spec, way: f64, more: f64, z0: f64, z1: f64) -> Solid {
+    let (a, b) = (way * (bay_in(s) - more), way * (bay_in(s) + s.bay()[1] + more));
+    on_wall(cuboid([a.min(b), -s.bay()[0] / 2.0 - more, z0], [a.max(b), s.bay()[0] / 2.0 + more, z1]), way)
 }
 
 pub fn tray(s: &Spec, way: f64) -> Solid {
@@ -158,10 +160,10 @@ pub fn tray(s: &Spec, way: f64) -> Solid {
 
     match s.power {
         Power::Battery if way < 0.0 => {
-            add.push(bay(way, BAY_WALL, 0.0, BAY_TOP).intersection(&outside));
-            cut.push(bay(way, 0.0, -1.0, BAY[2]));
+            add.push(bay(s, way, BAY_WALL, 0.0, s.bay_top()).intersection(&outside));
+            cut.push(bay(s, way, 0.0, -1.0, s.bay()[2]));
             // The holder's wires.
-            let wires = cuboid([-BAY_IN - 0.1, -BAY[0] / 2.0 + 2.0, BAY[2] - 4.0], [-BAY_IN + BAY_WALL + 1.0, -BAY[0] / 2.0 + 7.0, BAY_TOP + 1.0]);
+            let wires = cuboid([-bay_in(s) - 0.1, -s.bay()[0] / 2.0 + 2.0, s.bay()[2] - 4.0], [-bay_in(s) + BAY_WALL + 1.0, -s.bay()[0] / 2.0 + 7.0, s.bay_top() + 1.0]);
             cut.push(on_wall(wires, way));
         }
         Power::Battery => {}
@@ -187,7 +189,7 @@ pub fn cover(s: &Spec, way: f64) -> Solid {
     let mut free = vec![cuboid([-MITRE - s.clearance, -900.0, -1.0], [MITRE + s.clearance, 900.0, 900.0])];
     free.push(button_room(s, s.switch_room(), 1.5, 14.0));
     match s.power {
-        Power::Battery => free.push(bay(-1.0, BAY_WALL + 0.3, 0.0, BAY_TOP)),
+        Power::Battery => free.push(bay(s, -1.0, BAY_WALL + 0.3, 0.0, s.bay_top())),
         Power::UsbC => free.push(usb_room(s, s.usb_side() + 0.5)),
     }
     let mut cut = vec![rod([0.0; 2], 0.0, 300.0, STEM + s.clearance, STEM + s.clearance)];

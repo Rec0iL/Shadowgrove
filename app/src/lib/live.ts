@@ -31,12 +31,12 @@ export function sizes(s: Spec, least: number) {
   const slot = s.switch_kind === 'slot';
   const button = slot ? s.slot_height + 2 * s.slot_rim : Math.max(s.switch_hole * 1.36, s.switch_hole + 3.5, 15, s.switch_head);
   const up = slot ? (s.slot_width + 2 * s.slot_rim + button) / 2 : (button / 2) * wide;
-  const inside = Math.max(2.4 * wide + up + button / 2 + 1, s.power === 'battery' ? 18.1 * wide : 0);
+  const inside = Math.max(2.4 * wide + up + button / 2 + 1, s.power === 'battery' ? (s.led_kind === 'star' && s.cells === 'aaa' ? 15.6 : 18.1) * wide : 0);
   const base = corner ? inside + 3.2 * wide : Math.max(button + 6.6, 26);
   const strip = base + (s.magnets ? (s.magnet_h + 1.2) * wide + 0.8 + (s.frame_tabs ? s.tab_height : 0) : 1);
   const ceiling = s.mode === 'ceiling';
   const disc = Math.max(s.disc_height, strip + 45);
-  const led = Math.min(Math.max(s.led_height, strip + (corner ? 36 : 25)), ceiling ? disc - 25 : Infinity);
+  const led = Math.min(Math.max(s.led_height, corner ? Math.max(strip + 36, base + 42) : strip + 25), ceiling ? disc - 25 : Infinity);
   const black = (s.blackout || s.placement.surround) && !ceiling;
   const limit = Math.max(led * s.reach, strip + 2);
   const top = ceiling ? disc : black ? led + 14 : limit;

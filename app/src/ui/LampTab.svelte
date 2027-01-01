@@ -1,17 +1,20 @@
 <script lang="ts">
   import { slide } from 'svelte/transition';
   import { t } from '../lib/i18n.svelte';
+  import { calm } from '../lib/scene';
   import { studio } from '../lib/state.svelte';
   import Choice from './Choice.svelte';
+  import Icon from './Icon.svelte';
   import Slider from './Slider.svelte';
   import Socket from './Socket.svelte';
   import Toggle from './Toggle.svelte';
 
+  let { onwall }: { onwall: () => void } = $props();
+
   const s = $derived(studio.spec);
   const change = (live: boolean) => studio.changed(live);
   const ceiling = $derived(s.mode === 'ceiling');
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const open = { duration: calm ? 0 : 220 };
+  const open = { duration: calm() ? 0 : 220 };
   /** Head diameters usual for each hole. */
   const HEADS: Record<number, number> = { 6: 10, 12: 14, 16: 18, 19: 22, 22: 25 };
   const least = $derived(studio.base?.least_half ?? 48);
@@ -56,6 +59,10 @@
   onpick={(m) => studio.setMode(m)}
 />
 
+{#if s.mode === 'wall'}
+  <button class="button" onclick={onwall}><Icon name="photo" /> {t('See it on your own wall')}</button>
+{/if}
+
 {#if s.mode === 'corner'}
   <p class="note" transition:slide={open}>{t('A diamond folded into the corner. The light looks back into it, and four shades throw the picture over both walls.')}</p>
   <Slider label={t('You look from')} unit=" m" step={0.1} min={0.5} max={6} show={(v) => v / 1000} read={(v) => v * 1000} bind:value={s.viewer} onchange={change} hint={t('The picture is bent to look right from here, straight in front of the corner. Front shows that view.')} />
@@ -87,6 +94,14 @@
     hint={s.hidden > 0 ? t('A hidden picture always needs this.') : t('Otherwise the sides print flat, without supports, and are glued.')}
     checked={s.one_piece || s.hidden > 0}
     onpick={(v) => set(() => (s.one_piece = v))}
+  />
+{/if}
+{#if s.mode === 'corner' || (s.mode === 'wall' && s.sides !== 0 && !s.one_piece && s.hidden === 0)}
+  <Toggle
+    label={t('Number the sides')}
+    hint={t('A small number on the inside of each side, low down where the base hides it. So you know which goes where.')}
+    checked={s.side_numbers}
+    onpick={(v) => set(() => (s.side_numbers = v))}
   />
 {/if}
 
@@ -122,7 +137,7 @@
   <Slider label={t('Wall thickness')} unit=" mm" step={0.1} min={0.8} max={4} bind:value={s.thickness} onchange={change} />
 </section>
 
-{#if !ceiling && s.placement.layout === 'flat'}
+{#if !ceiling && studio.flat}
   <section>
     <h3>{t('Picture on the cover')}</h3>
     <Choice
@@ -144,6 +159,17 @@
           : t('For one filament at a time: the pieces are printed on their own and glued into shallow pockets in the cover.')}
       {#if s.cover_picture !== 'none' && s.magnets}{t('Another picture then needs another cover.')}{/if}
     </p>
+    {#if s.cover_picture === 'inlay'}
+      <div class="group" transition:slide={open}>
+        <Slider label={t('How deep the picture goes')} unit=" mm" step={0.2} min={0.6} max={3.2} bind:value={s.cover_depth} onchange={change} hint={t('0.6 mm does for a dense filament. One that lets light through needs more, and glow filament shines longer the deeper it goes. 3.2 mm is right through the cover.')} />
+        <Toggle
+          label={t('Picture on the light holder\'s cap too')}
+          hint={t('The cap in the middle of the cover gets its part of the picture, in two colours as well.')}
+          checked={s.cap_picture}
+          onpick={(v) => set(() => (s.cap_picture = v))}
+        />
+      </div>
+    {/if}
   </section>
 {/if}
 
@@ -199,19 +225,28 @@
   <Choice
     label={t('Power')}
     hidden
-    value={s.power}
-    options={[
-      { value: 'battery', label: '2 × AA' },
-      { value: 'usb_c', label: 'USB-C' },
-    ]}
-    onpick={(v) => set(() => (s.power = v))}
+    value={s.power === 'battery' && s.led_kind === 'star' ? s.cells : s.power}
+    options={s.led_kind === 'star'
+      ? [
+          { value: 'aaa', label: '3 × AAA' },
+          { value: 'aa', label: '3 × AA' },
+          { value: 'usb_c', label: 'USB-C' },
+        ]
+      : [
+          { value: 'battery', label: '2 × AA' },
+          { value: 'usb_c', label: 'USB-C' },
+        ]}
+    onpick={(v) => set(() => {
+      s.power = v === 'usb_c' ? v : 'battery';
+      if (v === 'aaa' || v === 'aa') s.cells = v;
+    })}
   />
   <p class="note">
     {s.power === 'battery'
       ? t('A bought battery holder goes in from behind. No cable on the wall.')
       : s.mode === 'corner' ? t('A USB-C socket at the bottom; the switch moves to the top.') : t('A USB-C socket at the bottom; the switch moves to the side.')}
     {#if s.led_kind === 'star'}
-      {s.power === 'battery' ? t('Take alkaline cells: rechargeable ones are too weak for the star. It gets dimmer as they empty.') : t('The star needs a second resistor, 47 Ω, or it would melt its holder.')}
+      {s.power === 'battery' ? t('The star needs three cells, and a second resistor, 33 Ω. AA cells last more than twice as long as AAA, but their holder makes the lamp wider.') : t('The star needs a second resistor, 47 Ω, or it would melt its holder.')}
     {:else if s.power === 'usb_c'}{t('The LED needs a resistor.')}{/if}
   </p>
   {#if s.power === 'usb_c'}
@@ -275,6 +310,11 @@
       {/if}
     </div>
   {/if}
+</section>
+
+<section>
+  <button class="button" onclick={() => studio.reset()}><Icon name="undo" /> {t('Reset to defaults')}</button>
+  <p class="note">{t('All settings of the lamp, as at the start. Your pictures stay.')}</p>
 </section>
 
 <style>

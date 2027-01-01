@@ -2,6 +2,7 @@
   import { flip } from 'svelte/animate';
   import { slide } from 'svelte/transition';
   import { say, t } from '../lib/i18n.svelte';
+  import { calm } from '../lib/scene';
   import { studio } from '../lib/state.svelte';
   import type { Part } from '../lib/types';
   import Choice from './Choice.svelte';
@@ -10,7 +11,7 @@
   import Toggle from './Toggle.svelte';
 
   let { onneeds }: { onneeds: () => void } = $props();
-  const open = { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220 };
+  const open = { duration: calm() ? 0 : 220 };
 
   const s = $derived(studio.spec);
   const change = (live: boolean) => studio.changed(live);
@@ -62,7 +63,7 @@
   <p class="note">
     {loose > 0
       ? t('Some bits of the shade would fall off. Turn bridges on first.')
-      : t('A ZIP with 3MF and STL files, a shopping list, wiring and assembly steps.')}
+      : t('A ZIP with 3MF and STL files, a shopping list, wiring and assembly steps. Your project is in it too: open it here to change the lamp later.')}
   </p>
   <button class="button" disabled={!studio.shade || !studio.base} onclick={onneeds}><Icon name="list" /> {t('What you need')}</button>
 </div>

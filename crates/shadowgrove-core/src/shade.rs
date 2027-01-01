@@ -12,12 +12,15 @@ use crate::picture::{Picture, Placed};
 use crate::raster::{Field, Ties};
 use crate::symmetry::Symmetry;
 use crate::spec::{Layout, Mode, OVER, Power, Spec};
-use crate::trace::{outlines, strip};
+use crate::trace::{Loop, outlines, strip};
 use crate::{Group, Part};
 
 /// The picture disc of a ceiling lamp: closed rim, and play in the shade.
 pub const RIM: f64 = 4.0;
 pub const DISC_PLAY: f64 = 0.25;
+/// A side's number: width and height between the middles of its strokes, and their width.
+const DIGIT: [f64; 2] = [5.0, 9.0];
+const STROKE: f64 = 1.4;
 /// Loose bits below this (mm²) are not worth a bridge.
 const CRUMB: f64 = 1.2;
 
@@ -343,6 +346,28 @@ impl<'a> Shade<'a> {
         m
     }
 
+    /// Middle of a side's number: behind the base, beside the openings. None if there is no room.
+    fn number_at(&self, f: &Field) -> Option<[f64; 2]> {
+        let wide = (f.w - 1) as f64 * f.dx;
+        let v = self.s.base_height() / 2.0;
+        [0.25, 0.75, 0.5].into_iter().map(|k| [k * wide, v]).find(|&[u, v]| {
+            let span = |mid: f64, half: f64, d: f64| ((mid - half) / d).max(0.0) as usize..=((mid + half) / d) as usize;
+            let free = |i: usize, j: usize| i < f.w && j < f.h && f.v[j * f.w + i] > 0.99;
+            span(v, DIGIT[1] / 2.0 + 1.5, f.dy).all(|j| span(u, DIGIT[0] / 2.0 + 1.5, f.dx).all(|i| free(i, j)))
+        })
+    }
+
+    /// A side with its number cut into the inside.
+    fn numbered(&self, f: &Field, from: f64, n: usize, [u, v]: [f64; 2]) -> TriMesh {
+        let deep = (self.s.thickness / 2.0).min(0.6) / self.s.thickness;
+        // Seen from inside, left and right change places.
+        let sign: Vec<Loop> = digit(n).into_iter().map(|l| l.into_iter().rev().map(|[x, y]| [u - x, v + y]).collect()).collect();
+        let mut m = TriMesh::engraved(&outlines(f), &sign, deep);
+        let folds = self.folds();
+        m.map(|p| self.bend(&folds, [p[0] + from, p[1], p[2]]));
+        m
+    }
+
     pub fn build(&self) -> (Vec<Part>, Report) {
         let mut report = Report { strip: self.s.strip(), ..Default::default() };
         let mut parts = if self.s.mode == Mode::Ceiling { self.disc(&mut report) } else { self.bands(&mut report) };
@@ -401,7 +426,10 @@ impl<'a> Shade<'a> {
             report.bridges.extend(ties.bars.iter().map(|b| b.map(|p| self.bend(&folds, [u(p[0]), p[1], 0.5]))));
             self.cut_notches(&mut f, from);
             f.close_seam();
-            let mesh = self.solid(&f, from, whole);
+            let mut mesh = self.solid(&f, from, whole);
+            if s.side_numbers && !whole && let Some(at) = self.number_at(&f) {
+                mesh = self.numbered(&f, from, k + 1, at);
+            }
             report.shade_height = report.shade_height.max(mesh.bbox().1[2]);
             let (name, file, turn) = if whole {
                 ("Shade".to_string(), "shade".to_string(), IDENTITY)
@@ -599,3 +627,25 @@ impl Folds {
         }
     }
 }
+/// Outlines of a digit from 1 to 8 round its middle, drawn like a pocket calculator's.
+fn digit(n: usize) -> Vec<Loop> {
+    let [x, y] = DIGIT.map(|v| v / 2.0);
+    // Top, upper right, lower right, bottom, lower left, upper left, middle.
+    let strokes = [[[-x, y], [x, y]], [[x, y], [x, 0.0]], [[x, 0.0], [x, -y]], [[x, -y], [-x, -y]], [[-x, -y], [-x, 0.0]], [[-x, 0.0], [-x, y]], [[-x, 0.0], [x, 0.0]]];
+    let on = ["", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgcde", "abc", "abcdefg"][n.min(8)];
+    let (d, edge) = (0.2, STROKE + 0.4);
+    let [w, h] = DIGIT.map(|v| ((v + 2.0 * edge) / d) as usize + 1);
+    let v = (0..w * h)
+        .map(|i| {
+            let p = [(i % w) as f64 * d - x - edge, (i / w) as f64 * d - y - edge];
+            let far = on.bytes().map(|b| strokes[(b - b'a') as usize]).map(|[a, b]| {
+                // Strokes run straight: the nearest point of one is a clamped one.
+                (p[0] - p[0].clamp(a[0].min(b[0]), a[0].max(b[0]))).hypot(p[1] - p[1].clamp(a[1].min(b[1]), a[1].max(b[1])))
+            });
+            (0.5 + (STROKE / 2.0 - far.fold(f64::INFINITY, f64::min)) / d).clamp(0.0, 1.0) as f32
+        })
+        .collect();
+    let f = Field { w, h, dx: d, dy: d, v, wraps: false };
+    outlines(&f).into_iter().map(|l| l.into_iter().map(|p| [p[0] - x - edge, p[1] - y - edge]).collect()).collect()
+}
+

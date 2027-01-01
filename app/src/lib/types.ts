@@ -4,6 +4,7 @@ export type Power = 'battery' | 'usb_c';
 export type UsbMount = 'board' | 'plate';
 export type SwitchKind = 'button' | 'slot';
 export type LedKind = 'hat' | 'star';
+export type Cells = 'aaa' | 'aa';
 export type CoverPicture = 'none' | 'inlay' | 'glued';
 export type Vec3 = [number, number, number];
 
@@ -19,6 +20,8 @@ export interface Placement {
   surround: boolean;
   threshold: number;
   smooth: number;
+  /** Only for the page: of several pictures, this one covers what lies behind it. */
+  hides: boolean;
 }
 
 export interface Spec {
@@ -42,6 +45,7 @@ export interface Spec {
   braces: boolean;
   load: number;
   power: Power;
+  cells: Cells;
   usb_mount: UsbMount;
   usb_width: number;
   usb_length: number;
@@ -69,6 +73,9 @@ export interface Spec {
   tube_inner: number;
   tube_length: number;
   cover_picture: CoverPicture;
+  cover_depth: number;
+  cap_picture: boolean;
+  side_numbers: boolean;
   bed: Vec3;
   cell: number;
 }
@@ -81,7 +88,10 @@ export interface Pattern {
   detail: number;
 }
 
-export type Source = ({ type: 'pattern' } & Pattern) | { type: 'image'; name: string; url: string; as_drawn?: boolean };
+export const FONTS = ['plain', 'round', 'script', 'serif', 'stencil'] as const;
+export type Font = (typeof FONTS)[number];
+
+export type Source = ({ type: 'pattern' } & Pattern) | { type: 'image'; name: string; url: string; as_drawn?: boolean } | { type: 'text'; text: string; font: Font };
 
 export interface PartHead {
   name: string;
@@ -174,6 +184,8 @@ export interface Ink {
   round: number;
   /** A regular picture: it can be made exactly even. */
   uneven?: boolean;
+  /** Of a text: the height of its letters in pixels. */
+  em?: number;
 }
 
 export const DEFAULTS: Spec = {
@@ -200,6 +212,7 @@ export const DEFAULTS: Spec = {
     surround: false,
     threshold: 0.5,
     smooth: 0,
+    hides: false,
   },
   hidden: 0,
   seed: 1,
@@ -209,6 +222,7 @@ export const DEFAULTS: Spec = {
   braces: true,
   load: 10,
   power: 'battery',
+  cells: 'aaa',
   usb_mount: 'board',
   usb_width: 21.5,
   usb_length: 12.5,
@@ -220,7 +234,7 @@ export const DEFAULTS: Spec = {
   slot_width: 19,
   slot_height: 13,
   slot_rim: 1.2,
-  magnets: true,
+  magnets: false,
   magnet_d: 6,
   magnet_h: 2,
   frame_tabs: false,
@@ -236,6 +250,9 @@ export const DEFAULTS: Spec = {
   tube_inner: 16,
   tube_length: 40,
   cover_picture: 'none',
+  cover_depth: 0.6,
+  cap_picture: false,
+  side_numbers: false,
   bed: [250, 250, 250],
   cell: 0.15,
 };

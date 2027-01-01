@@ -2,8 +2,10 @@
   import { onMount } from 'svelte';
   import { fade, fly, slide } from 'svelte/transition';
   import { language, say, t } from './lib/i18n.svelte';
-  import { Room, type View } from './lib/scene';
+  import { Room, calm, type View } from './lib/scene';
   import { studio } from './lib/state.svelte';
+  import { store, type Wall } from './lib/store';
+  import { update, watchForUpdates } from './lib/update.svelte';
   import Choice from './ui/Choice.svelte';
   import Guide from './ui/Guide.svelte';
   import Imprint, { LEGAL } from './ui/Imprint.svelte';
@@ -11,9 +13,13 @@
   import Icon, { type IconName } from './ui/Icon.svelte';
   import Language from './ui/Language.svelte';
   import LampTab from './ui/LampTab.svelte';
+  import Lamps from './ui/Lamps.svelte';
+  import News, { seen, unseen } from './ui/News.svelte';
   import PictureTab from './ui/PictureTab.svelte';
   import Placer from './ui/Placer.svelte';
   import PrintTab from './ui/PrintTab.svelte';
+  import Trouble from './ui/Trouble.svelte';
+  import WallPhoto from './ui/WallPhoto.svelte';
 
   type Tab = 'picture' | 'lamp' | 'print';
 
@@ -31,10 +37,19 @@
   let ready = $state(false);
   /** The build guide is open. */
   let building = $state(false);
-  let imprint = $state(false);
+  let open = $state<'' | 'imprint' | 'lamps' | 'news' | 'trouble' | 'wall'>('');
+  const shut = () => (open = '');
+  const news = () => {
+    open = 'news';
+    fresh = false;
+  };
+  let wall = $state.raw<Wall | null>(null);
+  // Who is here for the first time has missed nothing.
+  if (!localStorage.getItem('shadowgrove-theme')) seen();
+  let fresh = $state(unseen());
+  let later = $state(false);
 
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const ms = (v: number) => (calm ? 0 : v);
+  const ms = (v: number) => (calm() ? 0 : v);
   const report = $derived(studio.shade?.report);
 
   interface Check {
@@ -118,6 +133,49 @@
     studio.changed();
   }
 
+  let ghost: HTMLCanvasElement;
+  /** What was on screen fades away over what comes next: all that changes at once blends. */
+  function blend() {
+    if (calm() || !ready) return;
+    [ghost.width, ghost.height] = [canvas.width, canvas.height];
+    ghost.getContext('2d')!.drawImage(canvas, 0, 0);
+    ghost.getAnimations().forEach((a) => a.cancel());
+    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: 'ease-in-out' });
+  }
+
+  async function hang(w: Wall | null) {
+    wall = w;
+    const b = w && (await createImageBitmap(w.photo));
+    if (!w || !b) return room?.setPhoto(null);
+    const [x, y] = [(w.to[0] - w.from[0]) * b.width, (w.to[1] - w.from[1]) * b.height];
+    room?.setPhoto(b, [w.lamp[0] * b.width, w.lamp[1] * b.height], Math.hypot(x, y) / w.length);
+  }
+
+  /** A small picture of what is on screen, without what lies under the sidebar. */
+  async function face(): Promise<Blob | null> {
+    const whole = await room?.snapshot();
+    if (!whole) return null;
+    const b = await createImageBitmap(whole);
+    const k = b.width / canvas.clientWidth;
+    const p = panel.getBoundingClientRect();
+    const below = innerWidth < 820;
+    const [left, high] = [below ? 0 : p.right * k, below ? p.top * k : b.height];
+    const side = Math.min((b.width - left) / 4, high / 3) * 0.86;
+    const c = new OffscreenCanvas(400, 300);
+    c.getContext('2d')!.drawImage(b, left + (b.width - left) / 2 - side * 2, high / 2 - side * 1.5, side * 4, side * 3, 0, 0, 400, 300);
+    b.close();
+    return c.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+  }
+
+  const AGAIN = 'shadowgrove-again';
+  async function reload() {
+    await studio.noteNow();
+    // Also when nothing is new here: another tab may have kept its own lamp since.
+    await studio.save();
+    sessionStorage.setItem(AGAIN, '1');
+    location.reload();
+  }
+
   function press() {
     on = !on;
     room?.setOn(on);
@@ -149,7 +207,7 @@
   });
 
   function keys(e: KeyboardEvent) {
-    const typing = e.target instanceof HTMLInputElement && e.target.type === 'text';
+    const typing = (e.target instanceof HTMLInputElement && e.target.type === 'text') || e.target instanceof HTMLTextAreaElement;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) {
       e.preventDefault();
       void (e.shiftKey ? studio.redo() : studio.undo());
@@ -175,9 +233,16 @@
         r.aim(spec, ink);
         ready = true;
       };
+      studio.onleap = blend;
       studio.onbuilt = (kind, built) => r.setBuilt(kind, built);
     }
     void studio.start();
+    store.get<Wall>('wall').then((w) => w && hang(w)).catch(() => {});
+    watchForUpdates();
+    if (sessionStorage.getItem(AGAIN)) {
+      sessionStorage.removeItem(AGAIN);
+      news();
+    }
     const size = () => {
       const p = panel.getBoundingClientRect();
       const below = innerWidth < 820;
@@ -197,24 +262,38 @@
 <svelte:head><link rel="icon" type="image/svg+xml" href={icon} /></svelte:head>
 
 <svelte:window
+  onpagehide={() => void studio.noteNow()}
   onkeydown={keys}
+  ondragenter={(e) => e.preventDefault()}
   ondragover={(e) => {
     e.preventDefault();
-    dropping = true;
+    // Without it some systems show a no-entry sign, though the file can be dropped.
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    dropping = !!e.dataTransfer?.types.includes('Files');
   }}
   ondragleave={(e) => {
     if (!e.relatedTarget) dropping = false;
   }}
   ondrop={(e) => {
+    const taken = e.defaultPrevented;
     e.preventDefault();
     dropping = false;
-    if (e.dataTransfer?.files[0]) void studio.open(e.dataTransfer.files[0]);
+    if (!taken && e.dataTransfer?.files[0]) void studio.open(e.dataTransfer.files[0]);
+  }}
+  onpaste={(e) => {
+    const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
+    // Some programs hand over a picture of copied text as well: in a field the text is meant.
+    const field = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+    if (!file || open || building || (field && e.clipboardData?.types.includes('text/plain'))) return;
+    e.preventDefault();
+    void studio.open(file);
   }}
 />
 
 <main>
   <div class="stage">
     <canvas bind:this={canvas} aria-label={t('The lamp and its shadow. Drag to look round, scroll to come closer.')}></canvas>
+    <canvas class="ghost" bind:this={ghost} aria-hidden="true"></canvas>
     {#if room && ready && tab === 'picture' && view !== 'parts' && on}<Placer {room} {tick} />{/if}
     {#if bridgeLines.length}
       <svg class="bridges" aria-hidden="true" transition:fade={{ duration: ms(160) }}>
@@ -238,6 +317,7 @@
       <div class="tools">
         <button class="tool" title={t('Undo (Ctrl+Z)')} aria-label={t('Undo')} disabled={!studio.past.length} onclick={studio.undo}><Icon name="undo" /></button>
         <button class="tool" title={t('Redo (Ctrl+Shift+Z)')} aria-label={t('Redo')} disabled={!studio.future.length} onclick={studio.redo}><Icon name="redo" /></button>
+        <button class="tool" title={t('My lamps')} aria-label={t('My lamps')} onclick={() => (open = 'lamps')}><Icon name="lamps" /></button>
         <button class="tool" title={t('Open a project')} aria-label={t('Open a project')} onclick={() => openProject.click()}><Icon name="folder" /></button>
         <button class="tool" title={t('Save the project')} aria-label={t('Save the project')} onclick={() => studio.saveProject()}><Icon name="save" /></button>
         <input
@@ -267,7 +347,7 @@
     <div class="scroll">
       {#key tab}
         <div class="tab" in:fly={{ y: ms(12), duration: ms(260) }}>
-          {#if tab === 'picture'}<PictureTab onfit={fit} />{:else if tab === 'lamp'}<LampTab />{:else}<PrintTab onneeds={() => (building = true)} />{/if}
+          {#if tab === 'picture'}<PictureTab onfit={fit} />{:else if tab === 'lamp'}<LampTab onwall={() => (open = 'wall')} />{:else}<PrintTab onneeds={() => (building = true)} />{/if}
         </div>
       {/key}
     </div>
@@ -310,18 +390,32 @@
 
   <div class="foot">
     <button class="pill main" disabled={!studio.shade || !studio.base} onclick={() => (building = true)}><Icon name="build" />{t('How to build')}</button>
-    <a class="pill kofi" href="https://ko-fi.com/rec0il" target="_blank" rel="noopener" title={t('Support Shadowgrove on Ko-fi')}><Icon name="cup" /><span>{t('Support on Ko-fi')}</span></a>
-    {#if LEGAL}<button class="pill" lang="de" onclick={() => (imprint = true)}>Impressum</button>{/if}
+    <a class="pill small" href="https://ko-fi.com/rec0il" target="_blank" rel="noopener" title={t('Support Shadowgrove on Ko-fi')}><Icon name="cup" /><span>{t('Support on Ko-fi')}</span></a>
+    <button class={['pill small', { fresh }]} title={t('What\'s new')} onclick={news}><Icon name="news" /><span>{t('What\'s new')}</span></button>
+    <button class="pill small" title={t('Something wrong?')} onclick={() => (open = 'trouble')}><Icon name="ladybug" /><span>{t('Something wrong?')}</span></button>
+    {#if LEGAL}<button class="pill" lang="de" onclick={() => (open = 'imprint')}>Impressum</button>{/if}
   </div>
 
   {#if building && studio.base && studio.shade}
     <Guide base={studio.base} shade={studio.shade} extent={room?.extent() ?? 300} {dark} onclose={() => (building = false)} />
   {/if}
 
-  {#if imprint}<Imprint onclose={() => (imprint = false)} />{/if}
+  {#if open === 'imprint'}<Imprint onclose={shut} />
+  {:else if open === 'lamps'}<Lamps {face} onclose={shut} />
+  {:else if open === 'news'}<News onclose={shut} />
+  {:else if open === 'trouble'}<Trouble onclose={shut} />
+  {:else if open === 'wall'}<WallPhoto {wall} onpick={(w) => void hang(w).then(() => show(w ? 'front' : view))} onclose={shut} />{/if}
+
+  {#if update.ready && !later}
+    <p class="update" role="status" transition:fly={{ y: ms(-16), duration: ms(260) }}>
+      <span>{t('There is a new version. Your lamp stays as it is.')}</span>
+      <button class="button main" onclick={reload}>{t('Get it')}</button>
+      <button class="tool" aria-label={t('Later')} title={t('Later')} onclick={() => (later = true)}><Icon name="close" size={18} /></button>
+    </p>
+  {/if}
 
   {#if studio.message}
-    <p class="toast" role="status" transition:fly={{ y: ms(16), duration: ms(260) }}>{studio.message}</p>
+    <p class="toast" role="status" popover="manual" {@attach (e) => e.showPopover()} transition:fly={{ y: ms(16), duration: ms(260) }}>{studio.message}</p>
   {/if}
   {#if dropping}
     <div class="dropping" transition:fade={{ duration: ms(140) }}><p>{t('Drop your picture')}</p></div>
@@ -340,6 +434,12 @@
     width: 100%;
     height: 100%;
     touch-action: none;
+  }
+  .ghost {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
   }
   .bridges {
     position: absolute;
@@ -396,7 +496,7 @@
   .tool {
     display: grid;
     place-items: center;
-    width: 34px;
+    width: 31px;
     height: 36px;
     border-radius: 10px;
     color: var(--soft);
@@ -533,6 +633,39 @@
     text-decoration: none;
     transition: color var(--quick);
   }
+  /* Something in there has not been read yet. */
+  .pill.fresh {
+    position: relative;
+  }
+  .pill.fresh::after {
+    content: '';
+    position: absolute;
+    top: 5px;
+    left: 26px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--lamp);
+  }
+  .update {
+    position: absolute;
+    top: 74px;
+    left: calc(50% + 193px);
+    translate: -50%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: max-content;
+    max-width: min(calc(100vw - 20px), 520px);
+    padding: 8px 8px 8px 16px;
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    text-wrap: pretty;
+  }
+  .update .button {
+    min-height: 36px;
+  }
   .pill:hover:not(:disabled) {
     color: var(--text);
   }
@@ -544,10 +677,11 @@
   .pill.main:hover:not(:disabled) {
     filter: brightness(1.07);
   }
+  /* A popover, so that it also lies over an open window. */
   .toast {
-    position: absolute;
-    bottom: 26px;
-    left: calc(50% + 193px);
+    inset: auto auto 26px calc(50% + 193px);
+    margin: 0;
+    border: 0;
     translate: -50%;
     max-width: min(90vw, 460px);
     padding: 11px 18px;
@@ -624,12 +758,23 @@
       bottom: calc(54% + 10px);
       justify-content: space-between;
     }
-    .kofi {
-      padding: 0 10px;
+    .foot,
+    .pill {
+      gap: 6px;
     }
-    .kofi span {
+    .pill {
+      padding: 0 9px 0 8px;
+    }
+    .pill.small span {
       position: absolute;
       clip-path: inset(50%);
+    }
+    .pill.main {
+      white-space: nowrap;
+    }
+    .update {
+      left: 50%;
+      top: 64px;
     }
     .checks {
       flex: none;
@@ -642,6 +787,18 @@
     }
     .wait {
       top: 27%;
+    }
+  }
+  /* The smallest phones: the name says enough. */
+  @media (max-width: 385px) {
+    .pill.main {
+      padding: 0 12px;
+    }
+    .pill.main :global(svg) {
+      display: none;
+    }
+    h1 {
+      font-size: 20px;
     }
   }
 </style>

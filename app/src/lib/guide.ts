@@ -381,7 +381,7 @@ export class Bench {
     [this.spec, this.kit, this.button, this.extent] = [shade.spec, shade.kit, base.switch, extent];
     const cover = matt(0xf2ece0);
     const names: Record<string, string> = {
-      'light-cage': 'cage', 'led-plate': 'plate', 'tube-foot': 'foot', 'led-plug': 'plate', 'led-seat': 'seat', 'magnet-frame': 'frame', 'picture-disc': 'disc',
+      'light-cage': 'cage', 'led-plate': 'plate', 'tube-foot': 'foot', 'led-plug': 'plate', 'led-seat': 'seat', 'magnet-frame': 'frame', 'picture-disc': 'disc', 'cap-picture': 'cap',
       'cover-picture': shade.spec.cover_picture === 'inlay' ? 'inlay' : 'picture',
     };
     const throws: THREE.BufferGeometry[] = [];
@@ -459,12 +459,15 @@ export class Bench {
 
     if (k.bay) {
       const [lo, hi] = k.bay;
-      const holder = group(box([-29.5, -16, hi[2] - 5], [29.5, 16, hi[2] - 0.3], black));
-      for (const way of [-1, 1]) {
-        holder.add(box([way * 28 - 1.4, -16, 1], [way * 28 + 1.4, 16, hi[2] - 0.3], black));
-        const cell = group(rod(7, -25, 14, matt(0x4b4a55)), rod(7, 14, 24, matt(0xd9933f)), rod(2.6, 24, 25.5, steel));
-        cell.rotation.y = (way * Math.PI) / 2;
-        cell.position.set(0, way * 7.9, 8);
+      const small = s.led_kind === 'star' && s.cells === 'aaa';
+      const [n, r, long] = [s.led_kind === 'star' ? 3 : 2, small ? 5.2 : 7, small ? 22 : 25];
+      const [x, y] = [long + 4.5, n * (r + 1)];
+      const holder = group(box([-x, -y, hi[2] - 5], [x, y, hi[2] - 0.3], black));
+      for (const way of [-1, 1]) holder.add(box([way * (x - 1.5) - 1.4, -y, 1], [way * (x - 1.5) + 1.4, y, hi[2] - 0.3], black));
+      for (let i = 0; i < n; i++) {
+        const cell = group(rod(r, -long, long * 0.56, matt(0x4b4a55)), rod(r, long * 0.56, long - 1, matt(0xd9933f)), rod(r * 0.37, long - 1, long + 0.5, steel));
+        cell.rotation.y = ((i % 2 ? 1 : -1) * Math.PI) / 2;
+        cell.position.set(0, (i - (n - 1) / 2) * 2 * (r + 0.7), r + 1);
         holder.add(cell);
       }
       if (corner) {
@@ -597,8 +600,8 @@ export class Bench {
         return new THREE.Vector3(i ? -4 : 4, back - k.usb[0], k.usb[1] + up);
       }
       const [x, y] = k.bay![0];
-      if (s.mode !== 'corner') return new THREE.Vector3(i ? 24 : 27, y - 2, 15);
-      return new THREE.Vector3(2 - x, y + (i ? 3 : 6), 15).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4);
+      if (s.mode !== 'corner') return new THREE.Vector3(-x - (i ? 6 : 3), y - 2, k.bay![1][2] - 1.5);
+      return new THREE.Vector3(2 - x, y + (i ? 3 : 6), k.bay![1][2] - 1.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4);
     };
     const lead = (i: number) => this.leadEnd(i).add(stem);
     const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -645,7 +648,7 @@ export class Bench {
       }
     }
     const plus = run(source(0), first, grown[0], this.wireStuff[0], ways[0], [0, 0]);
-    if (s.power === 'usb_c' && grown[0] > 0.5) {
+    if ((s.power === 'usb_c' || s.led_kind === 'star') && grown[0] > 0.5) {
       const resistor = rod(1.5, -3.5, 3.5, matt(0xd9b98a), 16);
       const u = s.mode === 'corner' ? 0.25 : 0.5;
       resistor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), plus.getTangentAt(u));

@@ -103,7 +103,8 @@ pub fn strip(f: &Field, first: usize, last: usize) -> Vec<Loop> {
         }
         let ends = [[first as f64 * f.dx, last as f64 * f.dx], [0.0, (f.h - 1) as f64 * f.dy]];
         let pts = simplify(&pts, f.dx.min(f.dy) * 0.25, ends);
-        if pts.len() >= 3 && area(&pts).abs() > f.dx * f.dy * 0.5 {
+        // A crumb at an end stays: the other end may carry on with it.
+        if pts.len() >= 3 && (area(&pts).abs() > f.dx * f.dy * 0.5 || pts.iter().any(|p| ends[0].contains(&p[0]))) {
             loops.push(pts);
         }
     }
@@ -148,7 +149,9 @@ fn simplify(p: &[[f64; 2]], tol: f64, ends: [[f64; 2]; 2]) -> Loop {
         let (pa, pb) = (p[a % n], p[b % n]);
         let (dx, dy) = (pb[0] - pa[0], pb[1] - pa[1]);
         let len = dx.hypot(dy);
-        let (mut worst, mut at) = (tol, 0);
+        // Nor may a gap at an end, however thin, close at one end only.
+        let gap = (0..2).any(|k| pa[0] == ends[0][k] && pb[0] == ends[0][k]);
+        let (mut worst, mut at) = (if gap { 0.0 } else { tol }, 0);
         for i in a + 1..b {
             let q = p[i % n];
             let d = if len < 1e-12 {
@@ -188,6 +191,23 @@ mod tests {
         let exact = std::f64::consts::PI * (64.0 - 9.0);
         assert!((total - exact).abs() < 0.3, "{total} {exact}");
         assert!(l.iter().map(Vec::len).sum::<usize>() < 300);
+    }
+
+    #[test]
+    fn thin_gaps_and_crumbs_at_the_seam_match_at_both_ends() {
+        let (w, h) = (41, 40);
+        let mut f = Field { w, h, dx: 0.5, dy: 0.5, v: vec![0.0; w * h], wraps: true };
+        f.v[..w * 20].fill(1.0);
+        // At the seam alone: a gap, and a crumb above it. Next to the one end both run on.
+        for x in [0, 1, 2, w - 1] {
+            f.v[10 * w + x] = 0.45;
+            f.v[30 * w + x] = 0.55;
+        }
+        let at = [0, 10, 20, 30, w - 1];
+        let strips: Vec<_> = at.windows(2).map(|c| strip(&f, c[0], c[1])).collect();
+        let mut m = crate::TriMesh::strips(&strips, &at.map(|i| i as f64 * f.dx));
+        m.join_ends((w - 1) as f64 * f.dx);
+        assert!(m.is_closed());
     }
 
     #[test]

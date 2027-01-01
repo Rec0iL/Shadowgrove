@@ -95,6 +95,15 @@ pub enum LedKind {
     Star,
 }
 
+/// The three cells a star needs: two give too little voltage for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cells {
+    #[default]
+    Aaa,
+    Aa,
+}
+
 /// How a bought USB-C socket is held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -151,6 +160,8 @@ pub struct Spec {
     pub braces: bool,
     pub load: f64,
     pub power: Power,
+    /// With a star; the other LED runs on two AA cells.
+    pub cells: Cells,
     pub usb_mount: UsbMount,
     /// Of the board or the plate, along the wall the socket looks out of.
     pub usb_width: f64,
@@ -189,6 +200,12 @@ pub struct Spec {
     pub tube_inner: f64,
     pub tube_length: f64,
     pub cover_picture: CoverPicture,
+    /// How deep a flush picture goes into the cover, up to right through it.
+    pub cover_depth: f64,
+    /// The cap over the light shows the piece of the picture that it hides, printed in like the cover's.
+    pub cap_picture: bool,
+    /// The number of each side that is glued, on its inside where the base hides it.
+    pub side_numbers: bool,
     /// Bed of the printer: width, depth, height.
     pub bed: [f64; 3],
     /// Raster the shade is worked out on.
@@ -218,6 +235,7 @@ impl Default for Spec {
             braces: true,
             load: 10.0,
             power: Power::Battery,
+            cells: Cells::Aaa,
             usb_mount: UsbMount::Board,
             usb_width: 21.5,
             usb_length: 12.5,
@@ -229,7 +247,7 @@ impl Default for Spec {
             slot_width: 19.0,
             slot_height: 13.0,
             slot_rim: 1.2,
-            magnets: true,
+            magnets: false,
             magnet_d: 6.0,
             magnet_h: 2.0,
             frame_tabs: false,
@@ -245,6 +263,9 @@ impl Default for Spec {
             tube_inner: 16.0,
             tube_length: 40.0,
             cover_picture: CoverPicture::None,
+            cover_depth: 0.6,
+            cap_picture: false,
+            side_numbers: false,
             bed: [250.0, 250.0, 250.0],
             cell: 0.15,
         }
@@ -295,6 +316,7 @@ impl Spec {
         fix(&mut self.magnet_d, 3.0, 10.0, 6.0);
         fix(&mut self.magnet_h, 1.0, 2.4, 2.0);
         fix(&mut self.clearance, 0.0, 0.6, 0.2);
+        fix(&mut self.cover_depth, 0.2, COVER, 0.6);
         fix(&mut self.led_d, 3.0, 10.0, 5.0);
         fix(&mut self.led_spot, 0.2, 4.0, 1.6);
         fix(&mut self.viewer, 500.0, 10000.0, 2000.0);
@@ -311,9 +333,9 @@ impl Spec {
         fix(&mut self.tab_width, 4.0, room, 24.0);
         fix(&mut self.tab_thickness, 0.8, crate::base::FRAME, 1.6);
         let hb = self.strip();
-        // In a corner the cover rises to both sides of the stem.
-        let above = if self.cornered() { 36.0 } else { 25.0 };
-        fix(&mut self.led_height, hb + above, 260.0, 100.0);
+        // In a corner the cover rises to both sides of the stem, and a clear tube's foot has to stay over it.
+        let least = if self.cornered() { (hb + 36.0).max(self.base_height() + 42.0) } else { hb + 25.0 };
+        fix(&mut self.led_height, least, 260.0, 100.0);
         if self.mode == Mode::Ceiling {
             fix(&mut self.disc_height, hb + 45.0, 260.0, 110.0);
             // A star's seat reaches further down the stem.
@@ -415,6 +437,15 @@ impl Spec {
         self.cover_picture != CoverPicture::None && self.mode != Mode::Ceiling && self.placement.layout == Layout::Flat
     }
 
+    pub fn pictured_cap(&self) -> bool {
+        self.cap_picture && self.cover_picture == CoverPicture::Inlay && self.pictured_cover()
+    }
+
+    /// Sides printed one by one.
+    pub fn glued(&self) -> bool {
+        !self.standing() && self.mode != Mode::Ceiling
+    }
+
     /// Half the angle one flat side spans; 0 for round.
     pub fn half_angle(&self) -> f64 {
         if self.round() { 0.0 } else { std::f64::consts::PI / f64::from(self.sides) }
@@ -463,7 +494,7 @@ impl Spec {
         let button = self.switch_room()[1];
         if self.cornered() {
             // The button lies in the fold, the batteries flat on one wall.
-            let bay = if self.power == Power::Battery { crate::base::BAY_TOP * self.wide() } else { 0.0 };
+            let bay = if self.power == Power::Battery { self.bay_top() * self.wide() } else { 0.0 };
             // The cover's lip reaches 3 mm down to the USB-C socket's plate and the plug.
             let high = if self.usb_mount == UsbMount::Plate { PLUG[1].max(self.usb_height / 2.0) } else { PLUG[1] };
             let usb = if self.power == Power::UsbC { self.usb_z() + high + 3.0 } else { 0.0 };

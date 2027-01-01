@@ -17,21 +17,24 @@ Nothing to install, no account. Your pictures stay on your computer.
 
 - **Your picture or a drawn one:** SVG, PNG or JPG, or one of eight patterns that come out different every time.
 - **Place it on the wall:** drag, size and turn the shadow right in the 3D view.
+- **Several pictures, names and texts:** put them together on one lamp, in five fonts. Each one moves, sizes and turns on its own.
 - **Any shape:** square, round, or with 3, 5, 6 or 8 sides. Flat sides print without supports and are glued together.
 - **Wall, corner or ceiling:** a diamond folded into a corner throws the picture over both walls, and a table lamp shines it up to the ceiling.
 - **Hidden picture:** folds the shade into facets, so that only the shadow shows the picture.
 - **Only the picture glows:** let the shade close above the light, or fill everything round the picture with shadow.
-- **The part behind the lamp:** printed into the cover in a second colour, or as pieces to glue into pockets.
+- **The part behind the lamp:** printed into the cover in a second colour, as deep as you like, or as pieces to glue into pockets.
 - **A clear tube for the light:** a piece of acrylic tube in your size takes the place of the printed arms, so nothing beside the light throws a stripe.
 - **Follows your hand:** shadow, shade and cover picture move with the mouse; the exact parts follow within a second.
-- **One base, many pictures:** magnets let you swap the shade.
+- **One base, many pictures:** magnets, if you want them, let you swap the shade.
+- **On your own wall:** see the shadow at its real size on a photo of your wall. The photo stays on your device.
+- **My lamps:** keep as many as you like in the browser.
 - **It holds together:** loose pieces get bridges, heavy ones as many bars as their weight needs (you set how much they must hold, or switch the bars off), and lines too thin to print are widened.
 - **How to build:** an animated guide puts your own lamp together step by step, wiring included, with a parts list and a sketch of everything to buy.
 - **Files:** STL and 3MF, ready to print, with the same list and steps as text.
 - **In your language:** English, German, Spanish, French, Italian, Dutch, Polish, Brazilian Portuguese, Japanese and Chinese. The flag at the top right switches.
 
 The base takes one LED (5 mm, or a 1 W one on a 20 mm star board), a switch (a push button that
-stays in or a small toggle switch, 4 to 22 mm, or a rectangular one that is pushed in) and either two AA batteries or USB-C (the usual socket boards and screw-on sockets, 12 to 30 mm wide).
+stays in or a small toggle switch, 4 to 22 mm, or a rectangular one that is pushed in) and either batteries (two AA, or three AAA or AA for the star) or USB-C (the usual socket boards and screw-on sockets, 12 to 30 mm wide).
 
 > [!NOTE]
 > Shadowgrove is new, and nobody has printed a whole lamp with it yet. Start with the test print
@@ -40,7 +43,8 @@ stays in or a small toggle switch, 4 to 22 mm, or a rectangular one that is push
 
 ## Offline
 
-The whole app is one HTML file that works without a connection. Right-click
+Opened once, the page also works without a connection, and the browser can install it as an app.
+It is one HTML file, so you can keep a copy too: right-click
 [this link](https://rec0il.github.io/Shadowgrove/index.html), choose *Save link as*, and open the saved file.
 
 ## Build it yourself

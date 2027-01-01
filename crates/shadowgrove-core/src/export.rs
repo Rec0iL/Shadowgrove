@@ -6,7 +6,7 @@ use std::io::{Cursor, Error, Result, Write as _};
 use serde::Serialize;
 
 use crate::mesh::TriMesh;
-use crate::spec::{CoverPicture, Mode, Power, Spec, UsbMount};
+use crate::spec::{Cells, CoverPicture, Mode, Power, Spec, UsbMount};
 use crate::{Group, Part, base};
 
 pub fn stl(m: &TriMesh) -> Vec<u8> {
@@ -100,9 +100,12 @@ fn mesh_object(x: &mut String, id: usize, p: &Part) {
 }
 
 /// Everything in one ZIP: base and shade as 3MF, each part as STL, and how it goes together (`assembly`, or a
-/// translation of it).
-pub fn bundle(parts: &[&Part], guide: &str) -> Result<Vec<u8>> {
+/// translation of it). `project`: the page's own file, if there is one, to go on with this lamp later.
+pub fn bundle(parts: &[&Part], guide: &str, project: &str) -> Result<Vec<u8>> {
     let mut files = vec![("ASSEMBLY.md".to_string(), guide.into())];
+    if !project.is_empty() {
+        files.push(("lamp.shadowgrove.json".into(), project.into()));
+    }
     let of = |g: &[Group]| parts.iter().copied().filter(|p| g.contains(&p.group)).collect::<Vec<_>>();
     for (name, group) in [("base", of(&[Group::Base, Group::Cover])), ("shade", of(&[Group::Shade]))] {
         if !group.is_empty() {
@@ -144,12 +147,14 @@ pub fn needs(s: &Spec) -> Vec<Need> {
     }
     match s.power {
         Power::Battery => {
-            add("holder", 1, "Holder for 2x AA, with wires".into(), "Cells side by side, open on one side. At most 60 x 33 x 16 mm.".into());
-            add("cells", 2, "AA cell".into(), if s.star() {
-                "Alkaline, 1.5 V each. Rechargeable ones have too little voltage for this LED.".into()
-            } else {
-                "1.5 V each, or rechargeable ones with a little less light.".into()
-            });
+            let size = if s.star() && s.cells == Cells::Aaa { "AAA" } else { "AA" };
+            let n = if s.star() { 3 } else { 2 };
+            let [x, y, z] = s.bay().map(f64::floor);
+            add("holder", 1, format!("Holder for {n}x {size}, with wires"), format!("Cells side by side, open on one side. At most {x:.0} x {y:.0} x {z:.0} mm."));
+            add("cells", n, format!("{size} cell"), "1.5 V each, or rechargeable ones with a little less light.".into());
+            if s.star() {
+                add("resistor", 1, "Resistor, 33 Ohm".into(), "A quarter watt is enough. It comes on top of the one on the star: without it the star gets hot enough to melt its holder.".into());
+            }
         }
         Power::UsbC => {
             let (w, l, h, t) = (s.usb_width, s.usb_length, s.usb_height, s.usb_thickness);
@@ -235,11 +240,15 @@ pub fn steps(s: &Spec, inlay: bool) -> Vec<Step> {
     }
     add("thread", if s.cornered() { "Wires and light onto the stem" } else { "Cover first, then the light" }, if s.cornered() { "Lead the wires down the stem and out through the window at its foot, then push the light onto the stem." } else { "Slide the cover onto the stem from above, its rim downwards: later it no longer fits over the light. Lead the wires down the stem and out through the window at its foot, then push the light onto the stem." });
     if !ceiling {
-        add("cap", "Close the light", if s.tubed() { "Push the cap over the rim and the end of the tube." } else if s.star() { "Push the cap into the plate: its ring holds the star down." } else { "Push the cap over the plate." });
+        let cap = if s.tubed() { "Push the cap over the rim and the end of the tube." } else if s.star() { "Push the cap into the plate: its ring holds the star down." } else { "Push the cap over the plate." };
+        let turned = if s.pictured_cap() { " Turn it so that its picture goes on with the one on the cover." } else { "" };
+        add("cap", "Close the light", &format!("{cap}{turned}"));
     }
     let place = if s.cornered() { "in front of" } else { "beside" };
     let (plus, minus) = if s.star() { ("the wire from +", "wire from -") } else { ("the long leg", "short leg") };
-    add("wire", "Solder and test", &if battery {
+    add("wire", "Solder and test", &if battery && s.star() {
+        format!("The stem still lies {place} the base. Battery plus to the resistor, resistor to the switch, switch to {plus}, {minus} to battery minus. Insulate every joint. Then switch it on: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again.")
+    } else if battery {
         format!("The stem still lies {place} the base. Battery plus to the switch, switch to {plus}, {minus} to battery minus. Insulate every joint. Then switch it on: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again.")
     } else {
         format!("The stem still lies {place} the base. Socket plus to the resistor, resistor to the switch, switch to {plus}, {minus} to socket minus. Insulate every joint, then plug it in and switch it on: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again and unplug it.")
@@ -255,10 +264,12 @@ pub fn steps(s: &Spec, inlay: bool) -> Vec<Step> {
     if inlay && s.cover_picture == CoverPicture::Glued {
         add("picture", "Glue the picture onto the cover", "Each piece has its own shallow pocket. Smooth side up.");
     }
-    if !s.standing() && !ceiling {
-        add("sides", "Glue the sides together", if s.cornered() {
+    if s.glued() {
+        let numbers = if s.side_numbers { " Each has its number inside, near the lower edge." } else { "" };
+        let sides = if s.cornered() {
             "At their slanted edges: side 1 is the lower right one, the next ones follow counter-clockwise as seen from the front. Put them together on the base, there they get the right angle."
-        } else { "At their slanted edges: side 1 below, the next ones counter-clockwise as seen from the front. A rubber band holds them while they dry." });
+        } else { "At their slanted edges: side 1 below, the next ones counter-clockwise as seen from the front. A rubber band holds them while they dry." };
+        add("sides", "Glue the sides together", &format!("{sides}{numbers}"));
     }
     if s.magnets {
         add("frame", "Glue the frame into the shade", "Magnets towards the base: put the frame on the base, slide the shade over it, then lift both off together.");
@@ -304,10 +315,11 @@ pub fn assembly(s: &Spec, parts: &[&Part]) -> String {
     });
     let inlay = parts.iter().find(|p| p.file.starts_with("cover-picture"));
     if inlay.is_some() {
-        t.push_str(if s.cover_picture == CoverPicture::Inlay {
-            "\nThe cover has two colours: light for the cover, the shade's colour for the cover picture in it. In base.3mf both are one object with two parts; give each its filament. With the STL files, open cover.stl and cover-picture.stl together as one object with several parts. Only the first layers change colour.\n"
+        t.push_str(&if s.cover_picture == CoverPicture::Inlay {
+            let cap = if s.pictured_cap() { " The cap and its picture go the same way." } else { "" };
+            format!("\nThe cover has two colours: light for the cover, the shade's colour for the cover picture in it. In base.3mf both are one object with two parts; give each its filament. With the STL files, open cover.stl and cover-picture.stl together as one object with several parts. Only the first {:.1} mm change colour.{cap}\n", s.cover_depth)
         } else {
-            "\nPrint the cover in a light colour and the cover picture in the shade's colour. Leave its pieces as they lie: they are in the right order.\n"
+            "\nPrint the cover in a light colour and the cover picture in the shade's colour. Leave its pieces as they lie: they are in the right order.\n".into()
         });
     }
     t.push_str("\n## Buy\n\n");
@@ -316,7 +328,7 @@ pub fn assembly(s: &Spec, parts: &[&Part]) -> String {
     }
     t.push_str("\n## Wiring\n\n");
     t.push_str(match s.power {
-        Power::Battery if s.star() => "Battery plus -> switch -> + of the star. - of the star -> battery minus.\n\nThe star's own resistor (6R8) stays in. From two AA cells it lets through some 40 mA, enough for this lamp, and the star stays cool. Do not bridge it: with fresh cells the star would then get too hot for its printed holder.\n",
+        Power::Battery if s.star() => "Battery plus -> 33 Ohm resistor -> switch -> + of the star. - of the star -> battery minus.\n\nThree cells give 4.5 V; two would be too weak for the star. The 33 Ohm keep it at some 40 mA with fresh cells: enough for this lamp, and it stays cool. Do not leave them out: in its printed holder the star would get too hot.\n",
         Power::UsbC if s.star() => "Socket plus (5 V) -> 47 Ohm resistor -> switch -> + of the star. - of the star -> socket minus.\n\nThe star could run on 5 V by itself, but at full power it needs a heat sink, and here it sits in plastic. The 47 Ohm keep it at some 40 mA: enough for this lamp, and it stays cool. Insulate every joint before you plug it in.\n",
         Power::Battery => "Battery plus -> switch -> long leg of the LED. Short leg -> battery minus.\n\nTwo AA cells give 3 V, about what a white LED needs, so no resistor is used. Check your LED's data: if it is rated below 3 V, add a small resistor (10 to 47 Ohm).\n",
         Power::UsbC => "Socket plus (5 V) -> resistor -> switch -> long leg of the LED. Short leg -> socket minus.\n\nThe resistor is not optional: straight on 5 V the LED burns out. Insulate every joint before you plug it in.\n",

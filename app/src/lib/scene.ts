@@ -70,6 +70,10 @@ class Receiver {
         uLooks: { value: -1 },
         uPower: { value: 0 },
         uLight: { value: LIGHT },
+        /** A photo of the user's own wall: the lamp's place in it, its size, pixels per mm (0: none). */
+        uPhoto: { value: null as THREE.Texture | null },
+        uPhotoAt: { value: new THREE.Vector4() },
+        uPhotoFine: { value: 0 },
         uWall: { value: new THREE.Color().setRGB(0.86, 0.79, 0.68) },
         uAmbient: { value: 0 },
         uFade: { value: new THREE.Vector2(1200, 2600) },
@@ -85,6 +89,9 @@ class Receiver {
         uniform sampler2D uMap;
         uniform vec3 uRight, uUp, uForward, uOrigin, uLed, uLight, uWall, uBack;
         uniform vec2 uLo, uSize, uFade;
+        uniform sampler2D uPhoto;
+        uniform vec4 uPhotoAt;
+        uniform float uPhotoFine;
         uniform vec4 uOpen;
         uniform float uNorm, uLooks, uPower, uAmbient, uCount;
         uniform float uLive, uBased;
@@ -112,8 +119,17 @@ class Receiver {
           float bright = 1.0 - exp(-2.3 * sqrt(falls));
           float plaster = 0.975 + 0.03 * noise(at * 0.09) + 0.02 * noise(at * 0.5);
           vec3 light = uLight * uPower * bright * (seen * 0.95 + 0.05);
-          vec3 c = uWall * plaster * (uAmbient + light);
+          vec3 wall = uWall * plaster;
           float far = smoothstep(uFade.x, uFade.y, length(at));
+          if (uPhotoFine > 0.0) {
+            vec2 px = (uPhotoAt.xy + vec2(at.x, -at.y) * uPhotoFine) / uPhotoAt.zw;
+            // A photo of a white wall is grey: as bright as the plain one.
+            if (px == clamp(px, 0.0, 1.0)) {
+              wall = texture2D(uPhoto, vec2(px.x, px.y)).rgb * 1.5;
+              far = 0.0;
+            }
+          }
+          vec3 c = wall * (uAmbient + light);
           gl_FragColor = vec4(mix(c, uBack, far), 1.0);
           #include <colorspace_fragment>
         }`,
@@ -507,6 +523,27 @@ export class Room {
     return this.view;
   }
 
+  /** Shows a photo on the wall. `at`: where the lamp hangs, in its pixels; `fine`: pixels per mm. */
+  setPhoto(photo: ImageBitmap | null, at: [number, number] = [0, 0], fine = 0) {
+    const u = this.walls.first.mesh.material.uniforms;
+    u.uPhoto.value?.dispose();
+    u.uPhoto.value?.image.close();
+    u.uPhoto.value = null;
+    if (photo) {
+      const t = new THREE.Texture(photo);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.flipY = false;
+      t.generateMipmaps = true;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.anisotropy = 4;
+      t.needsUpdate = true;
+      u.uPhoto.value = t;
+      u.uPhotoAt.value.set(...at, photo.width, photo.height);
+    }
+    this.photoFine = photo ? fine : 0;
+    this.touch();
+  }
+
   setOn(on: boolean) {
     this.on = on;
     this.touch();
@@ -686,7 +723,8 @@ export class Room {
         eye.set(d * 0.3, s.ceiling * 0.34, d * 0.95);
       }
     } else {
-      const d = away(this.extent());
+      // With a photo of the wall, far enough to see what is round the shadow.
+      const d = away(this.extent() * (this.photoFine && s.mode === 'wall' ? 1.6 : 1));
       target.set(0, 0, 0);
       if (s.mode === 'corner') {
         // The walls come towards the viewer.
@@ -802,6 +840,8 @@ export class Room {
     this.dirty = true;
   }
 
+  private photoFine = 0;
+
   private tick = (now: number) => {
     if (this.stopped) return;
     this.frame = requestAnimationFrame(this.tick);
@@ -871,6 +911,7 @@ export class Room {
     const glow = this.power * this.power * (3 - 2 * this.power);
     for (const r of this.walls.all) {
       const u = r.mesh.material.uniforms;
+      u.uPhotoFine.value = s.mode === 'wall' ? this.photoFine : 0;
       u.uPower.value = glow * (this.dark ? 1.15 : 0.62);
       u.uAmbient.value = (this.dark ? 0.045 : 0.62) * (this.dark ? 1 : room * 0.35 + 0.65);
       r.mesh.visible = room > 0 && (r === this.walls.first || s.mode === 'corner');

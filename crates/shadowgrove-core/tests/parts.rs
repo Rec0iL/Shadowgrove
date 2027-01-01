@@ -77,7 +77,7 @@ fn a_frame_with_tabs_fits_every_shape() {
         [(Mode::Wall, 5.0, 24.0, 1.6), (Mode::Ceiling, 5.0, 24.0, 1.6), (Mode::Wall, 20.0, 999.0, 3.4), (Mode::Wall, 2.0, 4.0, 0.8)]
     {
         for sides in [0, 3, 4, 5, 6, 8] {
-            let s = Spec { mode, sides, frame_tabs: true, tab_height, tab_width, tab_thickness, cell: 0.4, led_height: 60.0, ..Default::default() }.sanitized().0;
+            let s = Spec { mode, sides, magnets: true, frame_tabs: true, tab_height, tab_width, tab_thickness, cell: 0.4, led_height: 60.0, ..Default::default() }.sanitized().0;
             let mut parts = base::build(&s, &half_dark());
             parts.extend(build_shade(&s, &half_dark()).0);
             let frame = parts.iter().find(|p| p.file == "magnet-frame").unwrap();
@@ -91,7 +91,7 @@ fn a_frame_with_tabs_fits_every_shape() {
 #[test]
 fn a_chamfer_stiffens_the_tabs() {
     // With 1.6 mm tabs there are 1.6 mm of the frame's width left for it.
-    let s = Spec { frame_tabs: true, tab_width: 40.0, ..Default::default() }.sanitized().0;
+    let s = Spec { magnets: true, frame_tabs: true, tab_width: 40.0, ..Default::default() }.sanitized().0;
     let parts = base::build(&s, &half_dark());
     let mut all = parts;
     all.extend(build_shade(&s, &half_dark()).0);
@@ -108,7 +108,7 @@ fn a_chamfer_stiffens_the_tabs() {
 #[test]
 fn a_corner_frame_takes_every_tab() {
     for (tab_height, tab_width, tab_thickness) in [(5.0, 24.0, 1.6), (20.0, 999.0, 3.4), (2.0, 4.0, 0.8)] {
-        let s = Spec { mode: Mode::Corner, frame_tabs: true, tab_height, tab_width, tab_thickness, cell: 0.4, led_height: 180.0, ..Default::default() }.sanitized().0;
+        let s = Spec { mode: Mode::Corner, magnets: true, frame_tabs: true, tab_height, tab_width, tab_thickness, cell: 0.4, led_height: 180.0, ..Default::default() }.sanitized().0;
         let mut parts = base::build(&s, &half_dark());
         parts.extend(build_shade(&s, &half_dark()).0);
         let halves: Vec<_> = parts.iter().filter(|p| p.file.starts_with("magnet-frame")).collect();
@@ -196,6 +196,29 @@ fn wires_slide_out_of_the_stem() {
 }
 
 #[test]
+fn a_star_has_room_for_three_cells_in_every_lamp() {
+    // Bought holders: three AAA or AA cells side by side.
+    for (cells, size) in [(Cells::Aaa, [52.5, 37.5, 13.2]), (Cells::Aa, [58.0, 48.3, 16.2])] {
+        for (mode, sides) in [(Mode::Wall, 4), (Mode::Wall, 0), (Mode::Wall, 3), (Mode::Wall, 5), (Mode::Wall, 8), (Mode::Corner, 4), (Mode::Ceiling, 6)] {
+            let what = format!("{cells:?} {mode:?} {sides}");
+            let s = Spec { led_kind: LedKind::Star, mode, sides, cells, half: 1.0, cell: 0.4, led_height: 60.0, ..Default::default() };
+            whole(s.clone(), &what);
+            let s = s.sanitized().0;
+            println!("{what}: {:.0} mm wide", 2.0 * s.half);
+            let bay = base::kit(&s).bay.unwrap();
+            let mut room = [0, 1, 2].map(|k| bay[1][k] - bay[0][k]);
+            if mode == Mode::Corner {
+                room.swap(0, 1);
+            }
+            assert!((0..3).all(|k| room[k] > size[k] && room[k] < size[k] + 3.0), "{what}: {room:?}");
+            let needs = export::needs(&s);
+            assert_eq!(needs.iter().find(|n| n.id == "cells").unwrap().count, 3);
+            assert!(needs.iter().any(|n| n.name == "Resistor, 33 Ohm"));
+        }
+    }
+}
+
+#[test]
 fn a_star_led_fits_every_lamp() {
     let star = |bottom: f64, r: f64, high: f64| Solid::cylinder(high, r, r, 96).translate(Vec3::new(0.0, 0.0, bottom));
     for (mode, sides, power, clear_tube, led_height) in [
@@ -234,7 +257,7 @@ fn a_star_led_fits_every_lamp() {
             }
         }
         let has = |t: &str| export::assembly(&s, &[]).contains(t);
-        assert!(has("Star LED") && has("resistor (6R8) stays in") == (power == Power::Battery) && has("47 Ohm") == (power == Power::UsbC), "{what}");
+        assert!(has("Star LED") && has("33 Ohm") == (power == Power::Battery) && has("47 Ohm") == (power == Power::UsbC), "{what}");
         assert!(!has("long leg") && !has("100 to 150"), "{what}");
     }
 }
@@ -312,7 +335,7 @@ sockets!(usb_wall_round Wall 0, usb_wall_3 Wall 3, usb_wall_4 Wall 4, usb_wall_5
 
 #[test]
 fn the_cover_shows_what_the_lamp_hides() {
-    let plain = solid(&base::build(&Spec::default().sanitized().0, &half_dark())[1]);
+    let plain = solid(&base::build(&Spec { magnets: true, ..Default::default() }.sanitized().0, &half_dark())[1]);
     for (sides, magnets) in [(4, true), (0, true), (6, false), (3, true)] {
         for how in [CoverPicture::Inlay, CoverPicture::Glued] {
             let what = format!("{sides} {magnets} {how:?}");
@@ -347,6 +370,52 @@ fn the_cover_shows_what_the_lamp_hides() {
 }
 
 #[test]
+fn a_picture_can_go_right_through_the_cover_and_over_the_cap() {
+    for (mode, sides, led_kind, clear_tube) in [(Mode::Wall, 4, LedKind::Hat, false), (Mode::Wall, 0, LedKind::Star, true), (Mode::Wall, 6, LedKind::Hat, true), (Mode::Corner, 4, LedKind::Star, false)] {
+        let what = format!("{mode:?} {sides} {led_kind:?} {clear_tube}");
+        let plain = Spec { mode, sides, led_kind, clear_tube, led_height: 120.0, cell: 0.4, ..Default::default() }.sanitized().0;
+        let s = Spec { cover_picture: CoverPicture::Inlay, cover_depth: 9.0, cap_picture: true, ..plain.clone() }.sanitized().0;
+        let parts = base::build(&s, &half_dark());
+        let volume = |parts: &[Part], of: &str| parts.iter().filter(|p| p.file.starts_with(of)).map(|p| p.mesh.volume()).sum::<f64>();
+        let before = base::build(&plain, &half_dark());
+        for of in ["cover", "cap"] {
+            assert!((volume(&parts, of) - volume(&before, of)).abs() < 0.5, "{what}: {of} {} {}", volume(&parts, of), volume(&before, of));
+        }
+        assert!(parts.iter().all(|p| p.mesh.is_closed()), "{what}");
+        // As thick as the cover, whatever its slant.
+        let shown = parts.iter().find(|p| p.file.starts_with("cover-picture")).unwrap();
+        assert!((shown.size()[2] - COVER).abs() < 0.2, "{what}: {:?}", shown.size());
+        let [cap, piece] = [&parts[parts.len() - 2], &parts[parts.len() - 1]];
+        assert_eq!((cap.file.as_str(), piece.file.as_str()), ("cap", "cap-picture"), "{what}");
+        assert!(piece.mesh.positions.iter().all(|p| p[0] + p[1] > -0.5), "{what}: dark on the wrong side");
+        assert!((piece.mesh.bbox().1[2] - cap.mesh.bbox().1[2]).abs() < 1e-6 && piece.printed().bbox().0[2].abs() < 1e-6, "{what}");
+        assert!(export::steps(&s, true).iter().any(|p| p.text.contains("goes on with the one on the cover")));
+    }
+}
+
+#[test]
+fn sides_carry_their_number_where_the_base_hides_it() {
+    for (mode, sides, switch_head) in [(Mode::Wall, 4, 14.0), (Mode::Wall, 8, 34.0), (Mode::Wall, 3, 14.0), (Mode::Corner, 4, 14.0)] {
+        let plain = Spec { mode, sides, switch_hole: switch_head - 2.0, switch_head, cell: 0.4, ..Default::default() }.sanitized().0;
+        let s = Spec { side_numbers: true, ..plain.clone() };
+        let (a, b) = (build_shade(&plain, &half_dark()).0, build_shade(&s, &half_dark()).0);
+        let mut signed = 0;
+        for (a, b) in a.iter().zip(&b).filter(|(a, _)| a.file.starts_with("side-")) {
+            assert!(b.mesh.is_closed(), "{mode:?} {sides}: {}", b.name);
+            let cut = solid(a).volume() - solid(b).volume();
+            assert!((cut - a.mesh.volume() + b.mesh.volume()).abs() < 1e-3);
+            signed += usize::from((8.0..40.0).contains(&cut));
+            // Only on the inside, and not above the base.
+            assert_eq!(a.mesh.bbox(), b.mesh.bbox());
+        }
+        // A very large switch may leave no room on its own side.
+        assert!(signed >= s.sides as usize - usize::from(switch_head > 30.0), "{mode:?} {sides}: {signed}");
+    }
+    let whole = Spec { side_numbers: true, one_piece: true, cell: 0.4, ..Default::default() };
+    assert!(build_shade(&whole.sanitized().0, &half_dark()).0[0].mesh.is_closed());
+}
+
+#[test]
 fn a_cover_with_nothing_to_show_stays_plain() {
     let blank = Picture::from_bytes(2, 2, &[0; 4]).unwrap();
     for how in [CoverPicture::Inlay, CoverPicture::Glued] {
@@ -372,11 +441,11 @@ fn both_colours_of_a_cover_are_one_object() {
 /// along its wall, a little above the base, and then goes down. The guide shows the same way.
 #[test]
 fn the_halves_of_a_corner_cover_go_round_the_stem() {
-    for (power, clear_tube, led_height, led_kind) in [
+    for (power, clear_tube, led_height, led_kind, magnets, magnet_h) in [
         (Power::Battery, false, 60.0, LedKind::Hat), (Power::UsbC, false, 180.0, LedKind::Hat), (Power::Battery, true, 60.0, LedKind::Hat), (Power::UsbC, true, 180.0, LedKind::Hat),
-        (Power::Battery, false, 60.0, LedKind::Star), (Power::UsbC, true, 60.0, LedKind::Star),
-    ] {
-        let s = Spec { led_kind, mode: Mode::Corner, power, clear_tube, led_height, tube_length: 300.0, cell: 0.4, ..Default::default() }.sanitized().0;
+        (Power::Battery, false, 60.0, LedKind::Star), (Power::UsbC, true, 60.0, LedKind::Star), (Power::Battery, true, 60.0, LedKind::Star),
+    ].into_iter().flat_map(|w| [(w, false, 2.0), (w, true, 2.0), (w, true, 1.0)]).map(|((a, b, c, d), m, h)| (a, b, c, d, m, h)) {
+        let s = Spec { led_kind, magnets, magnet_h, mode: Mode::Corner, power, clear_tube, led_height, tube_length: 300.0, cell: 0.4, ..Default::default() }.sanitized().0;
         let parts = base::build(&s, &Picture::default());
         let (halves, rest): (Vec<_>, Vec<_>) = parts.iter().partition(|p| p.name.starts_with("Cover"));
         assert_eq!(halves.len(), 2);
@@ -418,11 +487,11 @@ fn bundle_holds_every_part() {
     let pic = make(&Pattern { kind: Kind::Cells, seed: 1, detail: 0.2 });
     let mut parts = base::build(&s, &pic);
     parts.extend(build_shade(&s, &pic).0);
-    let bytes = export::bundle(&parts.iter().collect::<Vec<_>>(), &export::assembly(&s, &parts.iter().collect::<Vec<_>>())).unwrap();
+    let bytes = export::bundle(&parts.iter().collect::<Vec<_>>(), &export::assembly(&s, &parts.iter().collect::<Vec<_>>()), "{}").unwrap();
     let zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     let names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
-    assert_eq!(names.len(), parts.len() + 3, "{names:?}");
-    assert!(["shade.3mf", "stl/side-3.stl", "ASSEMBLY.md"].iter().all(|f| names.iter().any(|n| n == f)));
+    assert_eq!(names.len(), parts.len() + 4, "{names:?}");
+    assert!(["shade.3mf", "stl/side-3.stl", "ASSEMBLY.md", "lamp.shadowgrove.json"].iter().all(|f| names.iter().any(|n| n == f)));
 }
 
 #[test]

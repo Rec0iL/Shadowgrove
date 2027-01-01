@@ -5,7 +5,7 @@ interface Exports {
   memory: WebAssembly.Memory;
   reserve(len: number): number;
   release(ptr: number, len: number): void;
-  set_picture(ptr: number, w: number, h: number): bigint;
+  set_picture(ptr: number, w: number, h: number, round: number): bigint;
   draw_pattern(ptr: number, len: number): bigint;
   build(what: number, ptr: number, len: number): bigint;
   file(ptr: number, len: number): bigint;
@@ -16,7 +16,7 @@ const module = fetch(wasmUrl)
   .then((b) => WebAssembly.compile(b));
 const start = async () => (await WebAssembly.instantiate(await module)).exports as unknown as Exports;
 let main = start();
-/** Draws previews without touching the picture in use. */
+/** Draws patterns without touching the picture in use. */
 let side: Promise<Exports> | undefined;
 
 function give(x: Exports, bytes: Uint8Array): [number, number] {
@@ -53,7 +53,7 @@ function parts(heads: PartHead[], body: Uint8Array): Part[] {
 const WHAT = { shade: 0, base: 1, test: 2 } as const;
 
 async function run(m: any): Promise<{ result: unknown; hand?: Transferable[] }> {
-  if (m.do === 'thumb') {
+  if (m.do === 'pattern') {
     side ??= start();
     const x = await side;
     const { head, body } = read(x, x.draw_pattern(...text(x, JSON.stringify(m.pattern))));
@@ -63,12 +63,8 @@ async function run(m: any): Promise<{ result: unknown; hand?: Transferable[] }> 
   switch (m.do) {
     case 'picture': {
       const [ptr] = give(x, m.ink.data);
-      read(x, x.set_picture(ptr, m.ink.w, m.ink.h));
+      read(x, x.set_picture(ptr, m.ink.w, m.ink.h, m.ink.round));
       return { result: null };
-    }
-    case 'pattern': {
-      const { head, body } = read(x, x.draw_pattern(...text(x, JSON.stringify(m.pattern))));
-      return { result: { w: head.w, h: head.h, round: head.round, data: body }, hand: [body.buffer] };
     }
     case 'build': {
       const { head, body } = read(x, x.build(WHAT[m.what as keyof typeof WHAT], ...text(x, JSON.stringify(m.spec))));

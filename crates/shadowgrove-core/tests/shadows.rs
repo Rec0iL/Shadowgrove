@@ -30,7 +30,11 @@ impl Scene {
         for t in meshes.iter().flat_map(|m| m.corners()) {
             let a = t.map(|p| p[1].atan2(p[0]));
             let (mut lo, mut hi) = (a[0].min(a[1]).min(a[2]), a[0].max(a[1]).max(a[2]));
-            let axis = t.iter().any(|p| p[0].hypot(p[1]) < 9.0);
+            // Near the axis, or all round it: then its corners leave no half circle free.
+            let mut round = a;
+            round.sort_by(f64::total_cmp);
+            let free = (round[1] - round[0]).max(round[2] - round[1]).max(round[0] + std::f64::consts::TAU - round[2]);
+            let axis = free < std::f64::consts::PI + 1e-6 || t.iter().any(|p| p[0].hypot(p[1]) < 9.0);
             if axis || hi - lo > std::f64::consts::PI {
                 // Over the axis or over the seam of the angle: anywhere.
                 (lo, hi) = if axis { (-3.2, 3.2) } else {
@@ -107,7 +111,8 @@ fn compare(s: &Spec, pic: &Picture) -> (f64, f64, u32) {
     let (mut wrong_light, mut wrong_dark, mut lit, mut dark) = (0, 0, 0u32, 0u32);
     let n = 260;
     for i in 0..n * n {
-        let (x, y) = (((i % n) as f64 + 0.5) / n as f64 * 2.0 - 1.0, ((i / n) as f64 + 0.5) / n as f64 * 2.0 - 1.0);
+        // Off the middle and the diagonals, where a ray can slip between two triangles or two sides.
+        let (x, y) = (((i % n) as f64 + 0.47) / n as f64 * 2.0 - 1.0, ((i / n) as f64 + 0.56) / n as f64 * 2.0 - 1.0);
         let (x, y) = (x * span, y * span);
         let r = x.hypot(y);
         let (target, mag) = if ceiling {
@@ -245,7 +250,7 @@ fn all_round_the_picture_it_can_be_dark() {
 #[test]
 fn glue_tabs_stay_out_of_the_shadow() {
     for (sides, high, wide) in [(0, 5.0, 24.0), (4, 5.0, 24.0), (4, 20.0, 999.0)] {
-        let s = spec(|s| { s.sides = sides; s.frame_tabs = true; s.tab_height = high; s.tab_width = wide; s.tab_thickness = if wide > 24.0 { 3.4 } else { 1.6 } });
+        let s = spec(|s| { s.sides = sides; s.magnets = true; s.frame_tabs = true; s.tab_height = high; s.tab_width = wide; s.tab_thickness = if wide > 24.0 { 3.4 } else { 1.6 } });
         faithful(&s, &picture(Kind::Tree), 0.02);
         // Everything the frame hides from the light, the shade's closed edge hides too.
         let parts = build(&s, &Picture::from_bytes(1, 1, &[0]).unwrap()).0;

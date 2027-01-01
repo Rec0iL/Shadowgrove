@@ -1,48 +1,32 @@
 import { engine } from './engine';
 import { sayFile, t } from './i18n.svelte';
-import { inkFrom } from './picture';
-import { DEFAULTS, PATTERNS, type Built, type Ink, type Mode, type PatternKind, type Source, type Spec } from './types';
+import { outlines, sizes } from './live';
+import { compose, inkFrom, inkFromText, shrunk } from './picture';
+import { MOST_PICTURES, readProject, type Layer, type Project } from './project';
+import { store, type Kept } from './store';
+import { DEFAULTS, type Built, type Ink, type Mode, type PatternKind, type Placement, type Source, type Spec } from './types';
 
 const KEY = 'shadowgrove';
 const RINGS: PatternKind[] = ['skyline', 'forest', 'mountains'];
 export const isRing = (k: PatternKind) => RINGS.includes(k);
 
-interface Project {
-  app: 'shadowgrove';
-  version: 1;
-  spec: Spec;
-  source: Source;
-}
+/** Longest side of several pictures as one: while something is dragged, and for the parts. */
+const [QUICK, FINE] = [700, 1800];
 
 const plain = <T>(v: T): T => $state.snapshot(v) as T;
 
-/** Keeps what fits the spec's shape and drops the rest. */
-function merge<T extends object>(base: T, from: unknown): T {
-  const out = structuredClone(base) as Record<string, unknown>;
-  if (from && typeof from === 'object')
-    for (const [k, v] of Object.entries(from)) {
-      const now = out[k];
-      if (now === undefined || v === null || typeof v !== typeof now || Array.isArray(v) !== Array.isArray(now)) continue;
-      if (Array.isArray(now)) out[k] = v.length === now.length && v.every((x: unknown) => typeof x === 'number') ? v : now;
-      else out[k] = typeof now === 'object' ? merge(now as object, v) : v;
-    }
-  return out as T;
-}
+const same = (a: Source, b: Source) => JSON.stringify(a) === JSON.stringify(b);
+const unreadable = (e: unknown) => (e instanceof DOMException ? new Error('This picture could not be read. Is the file damaged?') : e);
 
-function readProject(text: string): Project {
-  let p;
-  try {
-    p = JSON.parse(text);
-  } catch {
-    throw new Error('This project file is damaged and cannot be read.');
-  }
-  if (p?.app !== 'shadowgrove') throw new Error('This is not a Shadowgrove project.');
-  const s = p.source;
-  const image = s?.type === 'image' && typeof s.url === 'string' && s.url.startsWith('data:image/');
-  const pattern = s?.type === 'pattern' && PATTERNS.includes(s.kind) && Number.isInteger(s.seed) && s.seed >= 0 && typeof s.detail === 'number';
-  if (!image && !pattern) throw new Error('The project has no picture this version can read.');
-  return { app: 'shadowgrove', version: 1, spec: merge(DEFAULTS, p.spec), source: s };
+/** A state to come back to, and the saved lamp it belongs to. */
+interface Step {
+  text: string;
+  lamp: string;
 }
+/** A picture that may still be on its way. */
+type Shown = Layer & { ink: Ink | null };
+/** Whatever lies lowest says what happens around the pictures: it takes that over from the one before. */
+const lowest = (l: Shown, was: Shown): Shown => ({ ...l, placement: { ...plain(l.placement), surround: was.placement.surround, hides: false } });
 
 /** What each kind of lamp starts with. */
 const START: Record<Mode, (s: Spec) => void> = {
@@ -64,6 +48,8 @@ class Studio {
   spec = $state<Spec>(structuredClone(DEFAULTS));
   source = $state<Source>({ type: 'pattern', kind: 'tree', seed: 1, detail: 0.4 });
   ink = $state.raw<Ink | null>(null);
+  others = $state.raw<(Layer & { ink: Ink })[]>([]);
+  below = $state(0);
   shade = $state.raw<Built | null>(null);
   base = $state.raw<Built | null>(null);
   /** The parts are not yet those of what is set. */
@@ -72,12 +58,14 @@ class Studio {
   /** In English, for `t`. */
   error = $state('');
   message = $state('');
-  past = $state.raw<string[]>([]);
-  future = $state.raw<string[]>([]);
+  past = $state.raw<Step[]>([]);
+  future = $state.raw<Step[]>([]);
 
   onbuilt = (_kind: 'base' | 'shade', _built: Built) => {};
   /** What is set has changed: to be shown at once, the parts follow. */
   onaim = (_spec: Spec, _ink: Ink) => {};
+  /** Much of the picture is about to change at once. */
+  onleap = () => {};
 
   private running = false;
   /** Counts what is asked for; what was built for an older one is not shown. */
@@ -88,31 +76,164 @@ class Studio {
   private settle = 0;
   private note = 0;
   private toast = 0;
-  private now = '';
-  private pictureNo = 0;
+  private now: Step = { text: '', lamp: '' };
   private pictures: Promise<void> = Promise.resolve();
+  private steps: Promise<void> = Promise.resolve();
+  /** What the engine has as its picture, and how many it has had. */
+  private sent: Ink | null = null;
+  private sentNo = 0;
+  private drawn = new Map<string, Ink>();
+  private composed = { as: '', most: 0, inks: [] as Ink[], is: null as ReturnType<typeof compose> | null };
 
   /** Whether a dragged picture snaps: a habit of the user, not part of the project. */
   snap = $state(localStorage.getItem('shadowgrove-snap') !== 'off');
+  /** Whether light and dark are swapped and the surroundings darkened in one go. */
+  linked = $state(localStorage.getItem('shadowgrove-linked') !== 'off');
 
   setSnap(on: boolean) {
     this.snap = on;
     localStorage.setItem('shadowgrove-snap', on ? 'on' : 'off');
   }
 
+  setLinked(on: boolean) {
+    this.linked = on;
+    localStorage.setItem('shadowgrove-linked', on ? 'on' : 'off');
+  }
+
+  // ---- several pictures
+
+  /** All of them, the lowest first. */
+  layers = $derived.by(() => {
+    const here = { source: this.source, placement: this.spec.placement, ink: this.ink };
+    return [...this.others.slice(0, this.below), here, ...this.others.slice(this.below)];
+  });
+  /** What the lamp is built from: several pictures become one. */
+  flat = $derived(this.others.length > 0 || this.spec.placement.layout === 'flat');
+
+  private whole(most: number): [Spec, Ink] | null {
+    const spec = plain(this.spec);
+    if (!this.ink) return null;
+    if (!this.others.length) return [spec, this.ink];
+    const layers = this.layers.map((l) => ({ ink: l.ink!, placement: plain(l.placement) }));
+    const ground = { ...spec, placement: layers[0].placement };
+    const z = sizes(ground, this.base?.least_half ?? 48);
+    const reach = Math.max(...outlines(ground, z).reach.map(([x, y]) => Math.hypot(x, y)));
+    const g = { inner: z.ground, middle: z.half / Math.cos(z.angle), ceiling: spec.mode === 'ceiling', reach };
+    const as = JSON.stringify([layers.map((l) => l.placement), g]);
+    const c = this.composed;
+    if (!c.is || c.as !== as || c.most !== most || c.inks.length !== layers.length || c.inks.some((k, i) => k !== layers[i].ink))
+      this.composed = { as, most, inks: layers.map((l) => l.ink), is: compose(layers, g, most) };
+    const { ink, placement } = this.composed.is!;
+    return [{ ...spec, placement }, ink];
+  }
+
+  /** Lays the pictures out anew; `at` is the one to work on. */
+  private lay(layers: Shown[], at: number) {
+    const { source, placement, ink } = layers[at];
+    this.others = layers.filter((_, i) => i !== at).map((l) => ({ source: plain(l.source), placement: plain(l.placement), ink: l.ink! }));
+    this.below = at;
+    this.source = plain(source);
+    this.spec.placement = plain(placement);
+    this.ink = ink;
+  }
+
+  /** Works on another picture from here on. Changes nothing of the lamp, so it is no step to undo. */
+  pick(at: number) {
+    if (at === this.below || !this.layers[at] || !this.ink) return;
+    const noted = this.text() === this.now.text;
+    this.lay(this.layers, at);
+    if (!noted) return;
+    this.now = { ...this.now, text: this.text() };
+    void this.save();
+  }
+
+  /** One more picture, on top of the others. */
+  async add(source: Source) {
+    try {
+      if (this.others.length + 1 >= MOST_PICTURES) throw new Error('That is as many pictures as one lamp can take.');
+      const ink = await this.inkOf(source);
+      if (!this.ink) return;
+      const spec = plain(this.spec);
+      const z = sizes(spec, this.base?.least_half ?? 48);
+      // Above the lamp, where it can be seen and reached.
+      const width = Math.round(Math.min(z.ground * 2.2, (z.ground * 1.4 * ink.w) / ink.h));
+      const y = spec.mode === 'ceiling' ? 0 : Math.round(z.ground * 1.15 + (width * ink.h) / ink.w / 2);
+      const placement = { ...DEFAULTS.placement, width, y };
+      const layers = [...this.layers, { source, placement, ink }];
+      this.lay(layers, layers.length - 1);
+      this.changed();
+    } catch (e) {
+      this.fail(unreadable(e));
+    }
+  }
+
+  remove(at: number) {
+    if (!this.others.length) return;
+    const layers = this.layers.filter((_, i) => i !== at);
+    if (at === 0) layers[0] = lowest(layers[0], this.layers[0]);
+    this.lay(layers, Math.min(at === this.below ? at : this.below - (at < this.below ? 1 : 0), layers.length - 1));
+    this.changed();
+  }
+
+  /** Swaps a picture with the one above it. */
+  raise(at: number) {
+    const layers = [...this.layers];
+    if (!layers[at + 1]) return;
+    if (at === 0) {
+      layers[1] = lowest(layers[1], layers[0]);
+      layers[0] = { ...layers[0], placement: { ...plain(layers[0].placement), surround: false } };
+    }
+    [layers[at], layers[at + 1]] = [layers[at + 1], layers[at]];
+    this.lay(layers, this.below === at ? at + 1 : this.below === at + 1 ? at : this.below);
+    this.changed();
+  }
+
+  /** The picture of a source. The last ones are kept: undoing and switching take no time then. */
+  private async inkOf(source: Source): Promise<Ink> {
+    const key = JSON.stringify(source);
+    let ink = this.drawn.get(key);
+    if (!ink) {
+      if (source.type === 'pattern') ink = await engine.pattern({ kind: source.kind, seed: source.seed, detail: source.detail });
+      else if (source.type === 'text') ink = await inkFromText(source.text, source.font);
+      else ink = await inkFrom(source.url, source.as_drawn);
+    }
+    this.drawn.delete(key);
+    this.drawn.set(key, ink);
+    while (this.drawn.size > 2 * MOST_PICTURES) this.drawn.delete(this.drawn.keys().next().value!);
+    return ink;
+  }
+
+  /** All of a project at once, or nothing of it if one of its pictures cannot be read. */
+  private async take(p: Project) {
+    const ink = await this.inkOf(p.source);
+    const others = await Promise.all((p.others ?? []).map(async (l) => ({ ...l, ink: await this.inkOf(l.source) })));
+    this.spec = p.spec;
+    this.source = p.source;
+    this.ink = ink;
+    this.others = others;
+    this.below = p.below ?? 0;
+  }
+
+  /** The saved lamp that is being worked on, by its id. */
+  lamp = $state(localStorage.getItem('shadowgrove-lamp') ?? '');
+
+  setLamp(id: string) {
+    this.lamp = id;
+    // Otherwise it goes along with the change that is about to be noted.
+    if (this.text() !== this.now.text) return;
+    this.now = { ...this.now, lamp: id };
+    void this.save();
+  }
+
   async start() {
     try {
-      const saved = localStorage.getItem(KEY);
-      if (saved) {
-        const p = readProject(saved);
-        this.spec = p.spec;
-        this.source = p.source;
-      }
+      const saved = localStorage.getItem(KEY) ?? (await store.get<string>('now').catch(() => undefined));
+      if (saved) await this.take(readProject(saved));
     } catch {
       // An older or damaged save: start fresh.
     }
-    this.now = this.text();
-    await this.loadPicture();
+    this.now = { text: this.text(), lamp: this.lamp };
+    if (!this.ink) await this.loadPicture();
     this.request();
   }
 
@@ -120,16 +241,18 @@ class Studio {
 
   /** Call after changing the spec. `live`: the change goes on (a slider being dragged). */
   changed(live = false) {
-    this.aim();
+    if (!live) this.onleap();
+    this.aim(live ? QUICK : FINE);
     clearTimeout(this.settle);
     this.settle = window.setTimeout(() => this.request(), live ? 120 : 0);
     this.remember();
   }
 
-  private aim() {
+  private aim(most: number) {
     this.wish++;
     this.stale = true;
-    if (this.ink) this.onaim(plain(this.spec), this.ink);
+    const whole = this.whole(most);
+    if (whole) this.onaim(...whole);
   }
 
   async setSource(source: Source) {
@@ -137,67 +260,107 @@ class Studio {
     const was = this.source.type === 'pattern' && isRing(this.source.kind);
     const at = this.spec.placement;
     const kept = { source: plain(this.source), placement: plain(at) };
-    // What was set for a picture of the user's: a pattern shows no sliders for the last two.
-    if (source.type === 'pattern' && this.source.type === 'image') [at.invert, at.threshold, at.smooth] = [false, 0.5, 0];
+    // What was set for a picture of the user's: the others show no sliders for the last two.
+    if (source.type !== 'image' && this.source.type === 'image') [at.invert, at.threshold, at.smooth] = [false, 0.5, 0];
+    const typing = source.type === 'text' && this.source.type === 'text';
     this.source = source;
-    if (ring !== was || source.type === 'image') at.layout = ring ? 'ring' : 'flat';
-    if (await this.loadPicture()) this.changed();
+    if (!typing && (ring !== was || source.type !== 'pattern')) at.layout = ring ? 'ring' : 'flat';
+    if (await this.loadPicture()) this.changed(typing);
     else {
-      this.source = kept.source;
-      this.spec.placement = kept.placement;
+      this.each(source, (l) => ({ ...l, ...kept }));
+      await this.loadPicture();
     }
   }
 
   setMode(mode: Mode) {
     if (mode === this.spec.mode) return;
+    const size = () => sizes(plain(this.spec), this.base?.least_half ?? 48).ground;
+    const [was, before] = [plain(this.spec.placement), size()];
     this.spec.mode = mode;
     START[mode](this.spec);
+    if (this.others.length) {
+      // Several pictures grow or shrink together, so that they stay as they are to each other.
+      const k = size() / before;
+      const grow = (p: Placement) => ({ ...p, x: Math.round(p.x * k), y: Math.round(p.y * k), width: Math.round(p.width * k), ring_height: Math.round(p.ring_height * k) });
+      this.spec.placement = grow(was);
+      this.others = this.others.map((l) => ({ ...l, placement: grow(l.placement) }));
+    }
     this.changed();
   }
 
-  async open(file: File) {
+  /** `more`: a picture is added to the others and does not replace the one worked on. */
+  async open(file: File, more = false) {
     try {
       if (file.size > 25e6) throw new Error('This file is larger than 25 MB. Try a smaller one.');
       if (/\.json$/i.test(file.name)) {
-        const p = readProject(await file.text());
-        this.spec = p.spec;
-        this.source = p.source;
-        await this.loadPicture();
+        await this.take(readProject(await file.text()));
+        this.setLamp('');
         this.changed();
         this.say(t('Opened {0}', file.name));
         return;
       }
       if (!file.type.startsWith('image/')) throw new Error('Choose an SVG, PNG, JPG or WebP picture, or a saved project.');
+      const small = await shrunk(file);
       const url = await new Promise<string>((ok, no) => {
         const r = new FileReader();
         r.onload = () => ok(r.result as string);
         r.onerror = () => no(new Error('The file could not be read.'));
-        r.readAsDataURL(file);
+        r.readAsDataURL(small);
       });
-      await this.setSource({ type: 'image', name: file.name, url });
+      const source: Source = { type: 'image', name: file.name, url };
+      await (more ? this.add(source) : this.setSource(source));
     } catch (e) {
-      this.fail(e);
+      this.fail(unreadable(e));
     }
   }
 
-  /** Makes the current source the engine's picture. False when it cannot be used. */
+  /** Back to the usual settings. What the lamp is for, its pictures and the printer stay. */
+  reset() {
+    const { mode, placement, bed } = plain(this.spec);
+    const spec = { ...structuredClone(DEFAULTS), mode };
+    START[mode](spec);
+    this.spec = { ...spec, placement, bed };
+    this.changed();
+    this.say(t('Everything is as at the start. Undo brings your settings back.'));
+  }
+
+  /** Opens one of the saved lamps. Undo leads back to what was there before. */
+  async openKept(l: Kept): Promise<boolean> {
+    try {
+      void this.noteNow();
+      await this.take(readProject(l.text));
+      this.setLamp(l.id);
+      this.changed();
+      this.say(t('Opened {0}', l.name));
+      return true;
+    } catch (e) {
+      this.fail(unreadable(e));
+      return false;
+    }
+  }
+
+  /** Changes whichever pictures have this source. By now another one may be worked on, or it is gone. */
+  private each(source: Source, to: (l: Shown) => Shown) {
+    if (this.layers.some((l) => same(l.source, source))) this.lay(this.layers.map((l) => (same(l.source, source) ? to(l) : l)), this.below);
+  }
+
+  /** Draws the picture being worked on. False when it cannot be used. */
   private loadPicture(): Promise<boolean> {
-    const no = ++this.pictureNo;
     const source = plain(this.source);
     const load = this.pictures.then(async () => {
-      if (no !== this.pictureNo) return true;
+      // Typed over or taken away in the meantime.
+      if (!this.layers.some((l) => same(l.source, source))) return true;
       try {
-        if (source.type === 'pattern') {
-          const { kind, seed, detail } = source;
-          this.ink = await engine.pattern({ kind, seed, detail });
-        } else {
-          const ink = await inkFrom(source.url, source.as_drawn);
-          await engine.picture(ink);
-          this.ink = ink;
-        }
+        const ink = await this.inkOf(source);
+        this.each(source, (l) => {
+          // Letters keep their size while a text gets longer.
+          const placement = plain(l.placement);
+          if (ink.em && l.ink?.em) placement.width = Math.round((placement.width * ink.w * l.ink.em) / (ink.em * l.ink.w));
+          return { source, ink, placement };
+        });
         return true;
       } catch (e) {
-        this.fail(e instanceof DOMException ? new Error('This picture could not be read. Is the file damaged?') : e);
+        this.fail(unreadable(e));
         return false;
       }
     });
@@ -208,7 +371,7 @@ class Studio {
   // ---- building
 
   private request() {
-    this.aim();
+    this.aim(FINE);
     this.asked = this.wish;
     if (!this.running) void this.run();
   }
@@ -220,14 +383,19 @@ class Studio {
       this.busy = true;
       try {
         await this.pictures;
-        const spec = plain(this.spec);
-        const key = JSON.stringify([
-          spec.mode, spec.sides, spec.half, spec.led_height, spec.disc_height, spec.power, spec.switch_kind, spec.switch_hole, spec.switch_head, spec.slot_width, spec.slot_height, spec.slot_rim,
-          spec.magnets, spec.magnet_d, spec.magnet_h, spec.clearance, spec.led_kind, spec.led_d, spec.bed, spec.frame_tabs && [spec.tab_height, spec.tab_width, spec.tab_thickness],
-          spec.clear_tube && [spec.tube_outer, spec.tube_inner, spec.tube_length],
-          // Only a cover with a picture on it has to follow the picture.
-          spec.cover_picture !== 'none' && [spec.cover_picture, this.pictureNo, spec.placement, spec.min_width, spec.cell],
-        ]);
+        const whole = this.whole(FINE);
+        if (!whole) break;
+        const [spec, ink] = whole;
+        if (ink !== this.sent) {
+          this.sent = null;
+          await engine.picture(ink);
+          this.sent = ink;
+          this.sentNo++;
+        }
+        // All but what only the shade has: a base built too often is slow, one built too seldom is wrong.
+        const { one_piece, reach, blackout, ceiling, hidden, seed, bridges, bridge_width, braces, load, led_spot, side_numbers, viewer, placement, min_width, cell, ...own } = spec;
+        // Only a cover with a picture on it has to follow the picture.
+        const key = JSON.stringify([own, spec.cover_picture !== 'none' && [viewer, this.sentNo, placement, min_width, cell]]);
         if (key !== this.baseKey) {
           this.base = await engine.build('base', spec);
           this.baseKey = key;
@@ -243,7 +411,8 @@ class Studio {
       } catch (e) {
         this.made = wish;
         this.baseKey = '';
-        if ((e as { crashed?: boolean }).crashed) await this.loadPicture();
+        // A crashed engine has forgotten the picture too.
+        this.sent = null;
         this.error = 'The shade could not be worked out with these settings. Undo the last change and try again.';
         console.error(e);
       }
@@ -255,27 +424,47 @@ class Studio {
   // ---- undo and saving
 
   private text() {
-    return JSON.stringify({ app: 'shadowgrove', version: 1, spec: this.spec, source: this.source } satisfies Project);
+    const more = this.others.length ? { others: this.others.map(({ source, placement }) => ({ source, placement })), below: this.below } : {};
+    return JSON.stringify({ app: 'shadowgrove', version: 1, spec: this.spec, source: this.source, ...more } satisfies Project);
   }
+
+  /** Everything there is to know about the lamp, as a project file has it. */
+  project = $derived(this.text());
 
   private remember() {
     clearTimeout(this.note);
-    this.note = window.setTimeout(() => {
-      const text = this.text();
-      if (text === this.now) return;
-      this.past = [...this.past.slice(-60), this.now];
-      this.future = [];
-      this.now = text;
-      this.save();
-    }, 420);
+    this.note = window.setTimeout(() => this.noteNow(), 420);
   }
 
-  private save() {
+  /** Notes the last change for undo and keeps it, without waiting for a pause. */
+  noteNow() {
+    clearTimeout(this.note);
+    const text = this.text();
+    // Before the last lamp is read there is nothing to keep: it would be overwritten.
+    if (!this.now.text || text === this.now.text) return Promise.resolve();
+    this.past = [...this.past.slice(-60), this.now];
+    this.future = [];
+    this.now = { text, lamp: this.lamp };
+    return this.save();
+  }
+
+  /** Keeps what was noted last. The lamp it belongs to goes with it: another tab may have another one. */
+  async save() {
+    const { text, lamp } = this.now;
+    if (!text) return;
     try {
-      localStorage.setItem(KEY, this.now);
+      localStorage.setItem(KEY, text);
     } catch {
-      // Too large a picture for the browser's storage: the project file still works.
+      // Too large for there, with a picture or two. What lies there is older than this, but better than nothing.
+      try {
+        await store.set('now', text);
+      } catch {
+        return;
+      }
+      if (this.now.text !== text) return;
+      localStorage.removeItem(KEY);
     }
+    localStorage.setItem('shadowgrove-lamp', lamp);
   }
 
   private async step(from: 'past' | 'future') {
@@ -283,32 +472,27 @@ class Studio {
     const other = from === 'past' ? 'future' : 'past';
     // A change made just now has not been noted yet.
     const text = this.text();
-    if (text !== this.now) {
+    if (text !== this.now.text) {
       if (from === 'future') return;
       this.past = [...this.past, this.now];
-      this.now = text;
+      this.now = { text, lamp: this.lamp };
     }
     const to = this[from].at(-1);
     if (!to) return;
+    await this.take(JSON.parse(to.text) as Project);
+    this.lamp = to.lamp;
     this[from] = this[from].slice(0, -1);
     this[other] = [...this[other], this.now];
-    const picture = JSON.stringify(this.source);
-    const p = JSON.parse(to) as Project;
     this.now = to;
-    this.spec = p.spec;
-    this.source = p.source;
-    if (JSON.stringify(p.source) !== picture) await this.loadPicture();
+    this.onleap();
     this.request();
-    this.save();
+    void this.save();
   }
 
-  undo = () => this.step('past');
-  redo = () => this.step('future');
-
-  reset() {
-    this.spec = structuredClone(DEFAULTS);
-    void this.setSource({ type: 'pattern', kind: 'tree', seed: 1, detail: 0.4 });
-  }
+  /** One after the other, however fast the keys are pressed. */
+  private queue = (from: 'past' | 'future') => (this.steps = this.steps.then(() => this.step(from)).catch((e) => this.fail(e)));
+  undo = () => this.queue('past');
+  redo = () => this.queue('future');
 
   // ---- files
 
@@ -332,14 +516,15 @@ class Studio {
   async download(name: string) {
     try {
       clearTimeout(this.settle);
-      if (name === 'test') await engine.build('test', plain(this.spec));
+      if (name === 'test') await engine.build('test', this.whole(FINE)?.[0] ?? plain(this.spec));
       else {
         if (this.stale) this.request();
         while (this.running) await new Promise((ok) => setTimeout(ok, 40));
         if (this.error) return;
       }
       // The engine writes English: the building steps go back in, in the user's language.
-      const guide = name === 'bundle' ? `\n${sayFile(new TextDecoder().decode((await engine.file('guide')).bytes))}` : '';
+      // The project goes along, so that the lamp can be changed later.
+      const guide = name === 'bundle' ? `\n${sayFile(new TextDecoder().decode((await engine.file('guide')).bytes))}\0${this.text()}` : '';
       const f = await engine.file(name + guide);
       this.put(f.name, f.bytes);
       if (f.note) this.put('shadowgrove-test-print.md', sayFile(f.note), 'text/markdown');
