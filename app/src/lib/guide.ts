@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { outlines, sizes } from './live';
-import { CLEAR, FOV, LIGHT as GLOW, PRINT, Walls, calm, clearTube, ease, halo } from './scene';
+import { CLEAR, FOV, LIGHT as GLOW, PRINT, Walls, calm, clearTube, ease, halo, sharpDepth } from './scene';
 import type { Built, Kit, Part, Spec, Vec3 } from './types';
 
 /** Where something is at a time (0 to 1) in the step, away from its place in the finished lamp. */
@@ -826,6 +826,7 @@ export class Bench {
     }
     if (!this.dirty) return;
     this.dirty = false;
+    sharpDepth(this.camera, this.controls.target);
     this.renderer.render(this.scene, this.camera);
   };
 }

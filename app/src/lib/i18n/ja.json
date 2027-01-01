@@ -46,7 +46,7 @@
  "How to build": "作り方",
  "Support Shadowgrove on Ko-fi": "Ko-fiでShadowgroveを応援",
  "Support on Ko-fi": "Ko-fiで応援",
- "Drop your picture": "ここに画像をドロップ",
+ "Drop one or more pictures": "画像をここにドロップ（複数可）",
  "What you need": "必要なもの",
  "Everything to buy and to print for the lamp as it is set now.": "現在の設定のランプに必要な、買うものと印刷するものの一覧です。",
  "The parts of your lamp being put together. Drag to look round, scroll to come closer.": "ランプのパーツを組み立てる様子です。ドラッグで見回し、スクロールで近づけます。",
@@ -593,5 +593,7 @@
  "This font could not be read. Is it a TTF, OTF or WOFF file?": "このフォントを読み込めませんでした。TTF、OTF、WOFFのファイルですか？",
  "This font is larger than 4 MB. Try a smaller one.": "このフォントは4 MBを超えています。もっと小さいものを試してください。",
  "The browser does not show its fonts to this page. Choose a font file instead.": "ブラウザーがこのページにフォントを見せません。代わりにフォントファイルを選んでください。",
- "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "文字を入力し、5つのフォントか自分のフォントを選ぶと、それが影になります。"
+ "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "文字を入力し、5つのフォントか自分のフォントを選ぶと、それが影になります。",
+ "Drop several pictures at once": "複数の画像を一度にドロップ",
+ "They all land on the same lamp, next to each other.": "すべて同じランプに並べて配置されます。"
 }

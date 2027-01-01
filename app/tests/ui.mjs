@@ -268,6 +268,18 @@ async function together(run, size) {
     await give(t, '.tab section input[type=file]', long); await t.until('the third picture', () => document.querySelectorAll('.pick').length === 3); await ready(t); await wait(600);
   });
   await at('undo takes the text away again', async () => { for (let i = 0; i < 8 && (await kept()).others?.length; i++) { await press(t, 'Undo'); await wait(400); } if ((await kept()).others?.length) return 'does not'; await ready(t); });
+  await at('several pictures dropped at once', async () => {
+    const drop = (where, ...names) => t.ask((where, names) => { const d = new DataTransfer(); names.forEach((n, i) => d.items.add(new File([`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M1 1h${3 + i}v7h-7z"/></svg>`], n, { type: n.endsWith('.svg') ? 'image/svg+xml' : 'text/plain' }))); document.querySelector(where).dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }, where, names);
+    const back = async () => { for (let i = 0; i < 8 && (await kept()).source.type !== 'pattern'; i++) { await press(t, 'Undo'); await wait(400); } await ready(t); return (await kept()).source.type === 'pattern' && !(await kept()).others?.length; };
+    for (const [where, ...names] of [['body', 'one.svg', 'two.svg', 'three.svg', 'four.svg'], ['.drop', 'broken.txt', 'one.svg', 'two.svg']]) {
+      const want = names.filter((n) => n.endsWith('.svg')).join(); let p, got;
+      await drop(where, ...names);
+      for (let i = 0; got !== want; i++) { if (i > 80) return `on ${where}: the lamp has ${got}, not ${want}`; await wait(100); p = await kept(); got = [...(p.others ?? []), { source: p.source }].map((l) => l.source.name).join(); }
+      const spots = [...p.others.map((l) => l.placement), p.spec.placement].map((q) => `${q.x} ${q.y}`);
+      if (new Set(spots).size !== spots.length) return `some lie on the same spot: ${spots.join(', ')}`;
+      await ready(t); if (!(await back())) return 'undo does not lead back';
+    }
+  });
   await at('a picture pasted with Ctrl+V', async () => {
     await t.ask(() => { const d = new DataTransfer(); d.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M1 1h7v7h-7z"/></svg>'], 'pasted.svg', { type: 'image/svg+xml' })); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); });
     for (let i = 0; (await kept()).source?.name !== 'pasted.svg'; i++) { if (i > 80) return 'does not arrive'; await wait(100); }

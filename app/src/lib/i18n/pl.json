@@ -62,7 +62,7 @@
  "How to build": "Jak zbudować",
  "Support Shadowgrove on Ko-fi": "Wesprzyj Shadowgrove na Ko-fi",
  "Support on Ko-fi": "Wesprzyj na Ko-fi",
- "Drop your picture": "Upuść tu swój obrazek",
+ "Drop one or more pictures": "Upuść tu jeden lub kilka obrazków",
  "What you need": "Czego potrzebujesz",
  "Everything to buy and to print for the lamp as it is set now.": "Wszystko, co trzeba kupić i wydrukować do lampy w obecnych ustawieniach.",
  "The parts of your lamp being put together. Drag to look round, scroll to come closer.": "Składanie części twojej lampy. Przeciągnij, aby się rozejrzeć, przewiń, aby się przybliżyć.",
@@ -609,5 +609,7 @@
  "This font could not be read. Is it a TTF, OTF or WOFF file?": "Nie udało się odczytać tej czcionki. Czy to plik TTF, OTF lub WOFF?",
  "This font is larger than 4 MB. Try a smaller one.": "Ta czcionka ma ponad 4 MB. Spróbuj mniejszej.",
  "The browser does not show its fonts to this page. Choose a font file instead.": "Przeglądarka nie pokazuje tej stronie swoich czcionek. Wybierz zamiast tego plik czcionki.",
- "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "Wpisz coś, wybierz jedną z pięciu czcionek lub użyj własnej, a stanie się to cieniem."
+ "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "Wpisz coś, wybierz jedną z pięciu czcionek lub użyj własnej, a stanie się to cieniem.",
+ "Drop several pictures at once": "Kilka obrazków naraz",
+ "They all land on the same lamp, next to each other.": "Przeciągnij je razem: wszystkie trafią obok siebie na tę samą lampę."
 }

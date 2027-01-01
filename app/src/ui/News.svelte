@@ -20,6 +20,7 @@
       day: NEWEST,
       what: [
         [t('Several pictures on one lamp'), t('Add a logo, a name or a second picture. Move, size and turn each one on its own. One of them can sit on the lamp\'s cover.')],
+        [t('Drop several pictures at once'), t('They all land on the same lamp, next to each other.')],
         [t('Names and texts'), t('Type something, pick one of five fonts or use your own, and it becomes the shadow.')],
         [t('My lamps'), t('Keep as many lamps as you like in your browser and come back to them later.')],
         [t('Your own wall'), t('Take a photo of your wall and see the shadow on it at its real size.')],

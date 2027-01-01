@@ -76,9 +76,6 @@
     studio.changed();
   }
 
-  function take(files: FileList | null | undefined) {
-    if (files?.[0]) void studio.open(files[0]);
-  }
 </script>
 
 <button
@@ -93,7 +90,7 @@
     e.preventDefault();
     // The page clears its own sign that something is being dropped, and leaves the file to this.
     over = false;
-    take(e.dataTransfer?.files);
+    void studio.openAll(e.dataTransfer?.files);
   }}
 >
   {#if src.type === 'image' && studio.ink}
@@ -108,9 +105,10 @@
   bind:this={input}
   type="file"
   accept=".svg,.png,.jpg,.jpeg,.webp,image/*"
+  multiple
   hidden
   onchange={(e) => {
-    take(e.currentTarget.files);
+    void studio.openAll(e.currentTarget.files);
     e.currentTarget.value = '';
   }}
 />

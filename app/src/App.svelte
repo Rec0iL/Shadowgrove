@@ -278,7 +278,7 @@
     const taken = e.defaultPrevented;
     e.preventDefault();
     dropping = false;
-    if (!taken && e.dataTransfer?.files[0]) void studio.open(e.dataTransfer.files[0]);
+    if (!taken) void studio.openAll(e.dataTransfer?.files);
   }}
   onpaste={(e) => {
     const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
@@ -418,7 +418,7 @@
     <p class="toast" role="status" popover="manual" {@attach (e) => e.showPopover()} transition:fly={{ y: ms(16), duration: ms(260) }}>{studio.message}</p>
   {/if}
   {#if dropping}
-    <div class="dropping" transition:fade={{ duration: ms(140) }}><p>{t('Drop your picture')}</p></div>
+    <div class="dropping" transition:fade={{ duration: ms(140) }}><p>{t('Drop one or more pictures')}</p></div>
   {/if}
 </main>
 

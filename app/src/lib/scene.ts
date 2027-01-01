@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { nearest } from './depth';
 import { COVER, RAYS_GLSL, SHADE, aim, ledPoint, lid, optics, outlines, pierced, seen, shell, sizes } from './live';
 import type { Built, Ink, Kit, Part, Spec, Vec3 } from './types';
 
@@ -18,6 +19,11 @@ const SLOT = [new THREE.BoxGeometry(2, 1, 2), new THREE.BoxGeometry(1.56, 1, 1.4
 const BAR = 64;
 
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Before each frame: see `nearest`. */
+export function sharpDepth(camera: THREE.PerspectiveCamera, target: THREE.Vector3) {
+  camera.near = nearest(camera.position.distanceTo(target));
+  camera.updateProjectionMatrix();
+}
 export const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 
 const sums = () => {
@@ -934,6 +940,7 @@ export class Room {
     this.halo.visible = glow > 0;
     this.bulb.visible = this.button.visible = this.glass.visible = this.spread < 0.03;
     this.knob.position.y = 2 + 1.8 - this.press * 1.4;
+    sharpDepth(this.camera, this.controls.target);
     this.renderer.render(this.scene, this.camera);
     this.onframe();
   }

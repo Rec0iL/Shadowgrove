@@ -94,10 +94,10 @@
     bind:this={input}
     type="file"
     accept=".svg,.png,.jpg,.jpeg,.webp,image/*"
+    multiple
     hidden
     onchange={(e) => {
-      const f = e.currentTarget.files?.[0];
-      if (f) void studio.open(f, true);
+      void studio.openAll(e.currentTarget.files, true);
       e.currentTarget.value = '';
     }}
   />

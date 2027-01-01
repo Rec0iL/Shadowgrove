@@ -46,7 +46,7 @@
  "How to build": "Zo bouw je hem",
  "Support Shadowgrove on Ko-fi": "Steun Shadowgrove op Ko-fi",
  "Support on Ko-fi": "Steunen op Ko-fi",
- "Drop your picture": "Laat je afbeelding hier los",
+ "Drop one or more pictures": "Laat hier een of meer afbeeldingen los",
  "What you need": "Wat je nodig hebt",
  "Everything to buy and to print for the lamp as it is set now.": "Alles wat je moet kopen en printen voor de lamp zoals die nu is ingesteld.",
  "The parts of your lamp being put together. Drag to look round, scroll to come closer.": "De onderdelen van je lamp worden in elkaar gezet. Sleep om rond te kijken, scroll om dichterbij te komen.",
@@ -593,5 +593,7 @@
  "This font could not be read. Is it a TTF, OTF or WOFF file?": "Dit lettertype kon niet worden gelezen. Is het een TTF-, OTF- of WOFF-bestand?",
  "This font is larger than 4 MB. Try a smaller one.": "Dit lettertype is groter dan 4 MB. Probeer een kleiner.",
  "The browser does not show its fonts to this page. Choose a font file instead.": "De browser laat deze pagina zijn lettertypen niet zien. Kies in plaats daarvan een lettertypebestand.",
- "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "Typ iets, kies een van vijf lettertypen of gebruik je eigen, en het wordt de schaduw."
+ "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "Typ iets, kies een van vijf lettertypen of gebruik je eigen, en het wordt de schaduw.",
+ "Drop several pictures at once": "Meerdere afbeeldingen tegelijk",
+ "They all land on the same lamp, next to each other.": "Sleep ze samen naar binnen: ze komen allemaal naast elkaar op dezelfde lamp."
 }

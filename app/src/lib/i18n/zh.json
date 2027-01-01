@@ -46,7 +46,7 @@
  "How to build": "制作方法",
  "Support Shadowgrove on Ko-fi": "在 Ko-fi 上支持 Shadowgrove",
  "Support on Ko-fi": "在 Ko-fi 上支持",
- "Drop your picture": "把图片拖放到这里",
+ "Drop one or more pictures": "把一张或多张图片拖放到这里",
  "What you need": "所需物品",
  "Everything to buy and to print for the lamp as it is set now.": "按当前设置制作这盏灯，需要购买和打印的所有东西。",
  "The parts of your lamp being put together. Drag to look round, scroll to come closer.": "灯的零件正在组装。拖动可环视，滚动可拉近。",
@@ -593,5 +593,7 @@
  "This font could not be read. Is it a TTF, OTF or WOFF file?": "无法读取此字体。它是 TTF、OTF 或 WOFF 文件吗？",
  "This font is larger than 4 MB. Try a smaller one.": "此字体大于 4 MB。请换一个小一点的。",
  "The browser does not show its fonts to this page. Choose a font file instead.": "浏览器不向此页面显示字体。请改为选择字体文件。",
- "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "输入文字，从五种字体中选一种或使用自己的字体，它就会变成影子。"
+ "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "输入文字，从五种字体中选一种或使用自己的字体，它就会变成影子。",
+ "Drop several pictures at once": "一次拖放多张图片",
+ "They all land on the same lamp, next to each other.": "它们会并排出现在同一盏灯上。"
 }

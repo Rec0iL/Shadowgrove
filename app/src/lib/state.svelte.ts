@@ -52,6 +52,10 @@ const START: Record<Mode, (s: Spec) => void> = {
   },
 };
 
+const isProject = (f: File) => /\.json$/i.test(f.name);
+/** The sides of the lamp where added pictures go, one after the other. */
+const SPOTS = [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+
 class Studio {
   spec = $state<Spec>(structuredClone(DEFAULTS));
   source = $state<Source>({ type: 'pattern', kind: 'tree', seed: 1, detail: 0.4 });
@@ -160,18 +164,23 @@ class Studio {
     try {
       if (this.others.length + 1 >= MOST_PICTURES) throw new Error('That is as many pictures as one lamp can take.');
       const ink = await this.inkOf(source);
-      if (!this.ink) return;
+      if (!this.ink) return false;
       const spec = plain(this.spec);
       const z = sizes(spec, this.base?.least_half ?? 48);
-      // Above the lamp, where it can be seen and reached.
+      // Above the lamp, where it can be seen and reached, or on the next side of it that is free.
       const width = Math.round(Math.min(z.ground * 2.2, (z.ground * 1.4 * ink.w) / ink.h));
-      const y = spec.mode === 'ceiling' ? 0 : Math.round(z.ground * 1.15 + (width * ink.h) / ink.w / 2);
-      const placement = { ...DEFAULTS.placement, width, y };
+      const height = (width * ink.h) / ink.w;
+      const round = SPOTS.map(([x, y]) => ({ x: Math.round(x * (z.ground * 1.15 + width / 2)), y: Math.round(y * (z.ground * 1.15 + height / 2)) }));
+      const spots = spec.mode === 'ceiling' ? [{ x: 0, y: 0 }, ...round] : round;
+      const free = spots.find(({ x, y }) => !this.layers.some(({ placement: p }) => Math.abs(p.x - x) < width / 2 && Math.abs(p.y - y) < height / 2));
+      const placement = { ...DEFAULTS.placement, width, ...(free ?? spots[0]) };
       const layers = [...this.layers, { source, placement, ink }];
       this.lay(layers, layers.length - 1);
       this.changed();
+      return true;
     } catch (e) {
       this.fail(unreadable(e));
+      return false;
     }
   }
 
@@ -294,6 +303,7 @@ class Studio {
     if (whole) this.onaim(...whole);
   }
 
+  /** Says whether the picture could be read. */
   async setSource(source: Source) {
     const ring = source.type === 'pattern' && isRing(source.kind);
     const was = this.source.type === 'pattern' && isRing(this.source.kind);
@@ -304,11 +314,13 @@ class Studio {
     const typing = source.type === 'text' && this.source.type === 'text';
     this.source = source;
     if (!typing && (ring !== was || source.type !== 'pattern')) at.layout = ring ? 'ring' : 'flat';
-    if (await this.loadPicture()) this.changed(typing);
-    else {
-      this.each(source, (l) => ({ ...l, ...kept }));
-      await this.loadPicture();
+    if (await this.loadPicture()) {
+      this.changed(typing);
+      return true;
     }
+    this.each(source, (l) => ({ ...l, ...kept }));
+    await this.loadPicture();
+    return false;
   }
 
   setMode(mode: Mode) {
@@ -327,23 +339,33 @@ class Studio {
     this.changed();
   }
 
-  /** `more`: a picture is added to the others and does not replace the one worked on. */
-  async open(file: File, more = false) {
+  /** Several files at once: the first picture replaces the one worked on, the others join it on the lamp. With `more` all of them join. */
+  async openAll(files: FileList | null | undefined, more = false) {
+    // The browser empties its list as soon as the event is over.
+    const all = [...(files ?? [])];
+    const project = all.find(isProject);
+    if (project) return void (await this.open(project));
+    for (const file of all) more = (await this.open(file, more)) || more;
+  }
+
+  /** `more`: a picture is added to the others and does not replace the one worked on. Says whether it worked. */
+  async open(file: File, more = false): Promise<boolean> {
     try {
       if (file.size > 25e6) throw new Error('This file is larger than 25 MB. Try a smaller one.');
-      if (/\.json$/i.test(file.name)) {
+      if (isProject(file)) {
         await this.take(readProject(await file.text()));
         this.setLamp('');
         this.changed();
         this.say(t('Opened {0}', file.name));
-        return;
+        return true;
       }
       if (!file.type.startsWith('image/')) throw new Error('Choose an SVG, PNG, JPG or WebP picture, or a saved project.');
       const url = await dataUrl(await shrunk(file));
       const source: Source = { type: 'image', name: file.name, url };
-      await (more ? this.add(source) : this.setSource(source));
+      return await (more ? this.add(source) : this.setSource(source));
     } catch (e) {
       this.fail(unreadable(e));
+      return false;
     }
   }
 

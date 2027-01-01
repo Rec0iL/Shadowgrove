@@ -46,7 +46,7 @@
  "How to build": "Montage",
  "Support Shadowgrove on Ko-fi": "Soutenir Shadowgrove sur Ko-fi",
  "Support on Ko-fi": "Soutenir sur Ko-fi",
- "Drop your picture": "Déposez votre image",
+ "Drop one or more pictures": "Déposez une ou plusieurs images",
  "What you need": "Ce qu’il vous faut",
  "Everything to buy and to print for the lamp as it is set now.": "Tout ce qu’il faut acheter et imprimer pour la lampe telle qu’elle est réglée.",
  "The parts of your lamp being put together. Drag to look round, scroll to come closer.": "L’assemblage des pièces de votre lampe. Faites glisser pour tourner autour, utilisez la molette pour vous rapprocher.",
@@ -593,5 +593,7 @@
  "This font could not be read. Is it a TTF, OTF or WOFF file?": "Impossible de lire cette police. Est-ce un fichier TTF, OTF ou WOFF ?",
  "This font is larger than 4 MB. Try a smaller one.": "Cette police dépasse 4 Mo. Essayez-en une plus petite.",
  "The browser does not show its fonts to this page. Choose a font file instead.": "Le navigateur ne montre pas ses polices à cette page. Choisissez plutôt un fichier de police.",
- "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "Écrivez quelque chose, choisissez l’une des cinq polices ou la vôtre, et cela devient l’ombre."
+ "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "Écrivez quelque chose, choisissez l’une des cinq polices ou la vôtre, et cela devient l’ombre.",
+ "Drop several pictures at once": "Déposez plusieurs images à la fois",
+ "They all land on the same lamp, next to each other.": "Elles arrivent toutes sur la même lampe, côte à côte."
 }
