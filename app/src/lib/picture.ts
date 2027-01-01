@@ -403,6 +403,16 @@ export function compose(layers: { ink: Ink; placement: Placement }[], g: Ground,
   return { ink: { w, h, data: out, round: 0 }, placement: { ...ground, layout: 'flat', x: mx, y: my, width: w / k, rotation: 0, invert: false, threshold: 0.5, smooth: 0 } };
 }
 
+/** Where pictures that come together go: side by side round the lamp, from `inner` to `outer`, none over another. */
+export function spread(pictures: { w: number; h: number }[], inner: number, outer: number) {
+  const s = Math.sin(Math.PI / pictures.length);
+  const r = Math.min((outer - inner) / 2, (outer * s) / (1 + s));
+  return pictures.map(({ w, h }, i) => {
+    const a = (2 * Math.PI * i) / pictures.length;
+    return { x: Math.round((outer - r) * Math.sin(a)), y: Math.round((outer - r) * Math.cos(a)), width: Math.round((2 * r * w) / Math.hypot(w, h)) };
+  });
+}
+
 /** Paints ink into a canvas in the text's colour, scaled to fit. */
 export function paint(canvas: HTMLCanvasElement, ink: Ink, colour: string) {
   const full = new OffscreenCanvas(ink.w, ink.h);

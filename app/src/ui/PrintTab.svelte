@@ -74,7 +74,7 @@
 <section>
   <h3>{t('Bridges and thin lines')}</h3>
   <Toggle label={t('Add bridges')} hint={t('Loose bits are tied to the rest.')} checked={s.bridges} onpick={(v) => set(() => (s.bridges = v))} />
-  <Slider label={t('Width of a bridge')} unit=" mm" step={0.1} min={0.4} max={3} bind:value={s.bridge_width} onchange={change} />
+  <Slider label={t('Width of a bridge')} unit=" mm" step={0.1} min={0.4} max={6} bind:value={s.bridge_width} onchange={change} />
   {#if s.bridges}
     <div class="group" transition:slide={open}>
       <Toggle label={t('Extra bars for heavy pieces')} hint={t('Pieces that hold on to too little get more bars. Off: only loose bits are tied.')} checked={s.braces} onpick={(v) => set(() => (s.braces = v))} />

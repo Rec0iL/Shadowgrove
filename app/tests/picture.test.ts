@@ -1,7 +1,7 @@
 // A star that is drawn a little unevenly becomes exactly even; other pictures stay as they are.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compose, runOn, trim } from '../src/lib/picture.ts';
+import { compose, runOn, spread, trim } from '../src/lib/picture.ts';
 import { DEFAULTS, type Ink, type Placement } from '../src/lib/types.ts';
 
 const N = 600;
@@ -175,4 +175,15 @@ test('a ring stays a ring below a flat picture, and leaves the lamp itself free'
 test('a picture far out does not cost the others their sharpness', () => {
   const c = compose([{ ink: full(50, 50), placement: at({ width: 100 }) }, { ink: full(50, 50), placement: at({ width: 100, x: 6000 }) }], lamp, 900);
   assert.ok(c.placement.width < 2000 && Math.max(c.ink.w, c.ink.h) <= 900);
+});
+
+test('pictures that come together lie side by side round the lamp', () => {
+  for (const n of [2, 3, 4, 7, 12]) {
+    const all = Array.from({ length: n }, (_, i) => ({ w: 300 + 90 * (i % 4), h: 300 }));
+    const at = spread(all, 90, 416).map((p, i) => ({ ...p, r: Math.hypot(p.width, (p.width * all[i].h) / all[i].w) / 2 }));
+    at.forEach((p, i) => {
+      assert.ok(Math.hypot(p.x, p.y) - p.r > 88 && Math.hypot(p.x, p.y) + p.r < 418, `${n}: ${i} is off the lamp or on it`);
+      at.slice(0, i).forEach((q, k) => assert.ok(Math.hypot(p.x - q.x, p.y - q.y) > p.r + q.r - 3, `${n}: ${i} is over ${k}`));
+    });
+  }
 });

@@ -439,7 +439,7 @@ impl Field {
             let (a, b) = (a % self.w, b % self.w);
             a.max(b) <= (a.min(b) / side + 1) * side
         };
-        let mut apart = (0.35 * (w.size as f64).sqrt() * self.dx).clamp(3.0 * width, 15.0);
+        let mut apart = (0.35 * (w.size as f64).sqrt() * self.dx).min(15.0).max(3.0 * width);
         while apart >= 2.0 * width {
             let far = ((apart / self.dx) * (apart / self.dx)) as f32;
             let (near, from) = self.nearest(|i| level[i] != u32::MAX && !all[i] && clear[i] >= far);
@@ -483,6 +483,10 @@ mod tests {
         assert!((2..=6).contains(&bars) && weak == 0, "{bars} bars, {weak} weak");
         // Once it holds, it stays as it is.
         assert_eq!(brace(&mut heavy), (0, 0));
+        // The widest bar the app offers is wider than bars are usually set apart.
+        let mut f = hung(28.0);
+        let w = f.w;
+        f.brace(|i| i / w <= 16, w, 6.0, 2.0, false, 40.0);
     }
 
     #[test]

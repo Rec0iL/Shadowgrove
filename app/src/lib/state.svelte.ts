@@ -1,7 +1,7 @@
 import { engine } from './engine';
 import { sayFile, t } from './i18n.svelte';
 import { outlines, sizes } from './live';
-import { compose, familyOf, inkFrom, inkFromText, shrunk } from './picture';
+import { compose, familyOf, inkFrom, inkFromText, shrunk, spread } from './picture';
 import { MOST_PICTURES, readProject, type Layer, type Project } from './project';
 import { store, type Kept } from './store';
 import { DEFAULTS, type Built, type Ink, type Mode, type OwnFont, type PatternKind, type Placement, type Source, type Spec } from './types';
@@ -345,7 +345,14 @@ class Studio {
     const all = [...(files ?? [])];
     const project = all.find(isProject);
     if (project) return void (await this.open(project));
-    for (const file of all) more = (await this.open(file, more)) || more;
+    let come = 0;
+    for (const file of all) if (await this.open(file, more)) [more, come] = [true, come + 1];
+    // Nothing else is on the lamp: otherwise what is there keeps its place and each new one finds its own.
+    if (come < 2 || this.layers.length !== come) return;
+    const z = sizes(plain(this.spec), this.base?.least_half ?? 48);
+    const spots = spread(this.layers.map((l) => l.ink!), z.ground * 1.15, Math.max(this.layers[0].placement.width * 0.65, z.ground * 2.5));
+    this.lay(this.layers.map((l, i) => ({ ...l, placement: { ...plain(l.placement), rotation: 0, ...spots[i] } })), this.below);
+    this.changed();
   }
 
   /** `more`: a picture is added to the others and does not replace the one worked on. Says whether it worked. */
