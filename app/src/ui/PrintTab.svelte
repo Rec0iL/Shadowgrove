@@ -1,6 +1,7 @@
 <script lang="ts">
   import { flip } from 'svelte/animate';
   import { slide } from 'svelte/transition';
+  import { say, t } from '../lib/i18n.svelte';
   import { studio } from '../lib/state.svelte';
   import type { Part } from '../lib/types';
   import Choice from './Choice.svelte';
@@ -34,17 +35,17 @@
   <section>
     <header>
       <h3>{title}</h3>
-      <span class="note">up to {grams(parts)} g</span>
+      <span class="note">{t('up to {0} g', grams(parts))}</span>
       <button class="button small" disabled={!!getting || !parts.length} onclick={() => get(what)}><Icon name="down" size={16} /> 3MF</button>
     </header>
     <ul>
       {#each parts as p (p.file)}
         <li animate:flip={{ duration: 220 }}>
-          <span class="name">{p.name}</span>
+          <span class="name">{say(p.name)}</span>
           <span class={['size', { bad: !p.fits }]}>
             {p.size.map((v) => v.toFixed(0)).join(' × ')} mm
           </span>
-          <button class="icon" aria-label="Save {p.name} as STL" title="Save as STL" disabled={!!getting} onclick={() => get(p.file)}>
+          <button class="icon" aria-label={t('Save {0} as STL', say(p.name))} title={t('Save as STL')} disabled={!!getting} onclick={() => get(p.file)}>
             <Icon name="down" size={18} />
           </button>
         </li>
@@ -56,44 +57,44 @@
 <div class="all">
   <button class="button main" disabled={!!getting || loose > 0} onclick={() => get('bundle')}>
     <Icon name="down" />
-    {getting === 'bundle' ? 'Packing…' : 'Download the whole lamp'}
+    {getting === 'bundle' ? t('Packing…') : t('Download the whole lamp')}
   </button>
   <p class="note">
     {loose > 0
-      ? 'Some bits of the shade would fall off. Turn bridges on first.'
-      : 'A ZIP with 3MF and STL files, a shopping list, wiring and assembly steps.'}
+      ? t('Some bits of the shade would fall off. Turn bridges on first.')
+      : t('A ZIP with 3MF and STL files, a shopping list, wiring and assembly steps.')}
   </p>
-  <button class="button" disabled={!studio.shade || !studio.base} onclick={onneeds}><Icon name="list" /> What you need</button>
+  <button class="button" disabled={!studio.shade || !studio.base} onclick={onneeds}><Icon name="list" /> {t('What you need')}</button>
 </div>
 
-{@render list('Shade', shade, 'shade')}
-{@render list('Base', base, 'base')}
+{@render list(t('Shade'), shade, 'shade')}
+{@render list(t('Base'), base, 'base')}
 
 <section>
-  <h3>Bridges and thin lines</h3>
-  <Toggle label="Add bridges" hint="Loose bits are tied to the rest." checked={s.bridges} onpick={(v) => set(() => (s.bridges = v))} />
-  <Slider label="Width of a bridge" unit=" mm" step={0.1} min={0.4} max={3} bind:value={s.bridge_width} onchange={change} />
+  <h3>{t('Bridges and thin lines')}</h3>
+  <Toggle label={t('Add bridges')} hint={t('Loose bits are tied to the rest.')} checked={s.bridges} onpick={(v) => set(() => (s.bridges = v))} />
+  <Slider label={t('Width of a bridge')} unit=" mm" step={0.1} min={0.4} max={3} bind:value={s.bridge_width} onchange={change} />
   {#if s.bridges}
     <div class="group" transition:slide={open}>
-      <Toggle label="Extra bars for heavy pieces" hint="Pieces that hold on to too little get more bars. Off: only loose bits are tied." checked={s.braces} onpick={(v) => set(() => (s.braces = v))} />
+      <Toggle label={t('Extra bars for heavy pieces')} hint={t('Pieces that hold on to too little get more bars. Off: only loose bits are tied.')} checked={s.braces} onpick={(v) => set(() => (s.braces = v))} />
       {#if s.braces}
         <div transition:slide={open}>
-          <Slider label="Must hold its own weight" unit=" ×" min={1} max={60} bind:value={s.load} onchange={change} hint="A piece that holds less gets bars. Lower: fewer bars. Higher: it bears more knocks." />
+          <Slider label={t('Must hold its own weight')} unit=" ×" min={1} max={60} bind:value={s.load} onchange={change} hint={t('A piece that holds less gets bars. Lower: fewer bars. Higher: it bears more knocks.')} />
         </div>
       {/if}
     </div>
   {/if}
-  <Slider label="Thinnest line" unit=" mm" step={0.1} min={0.4} max={2} bind:value={s.min_width} onchange={change} hint="Anything thinner in the picture is made this wide. Twice the nozzle is a good start." />
+  <Slider label={t('Thinnest line')} unit=" mm" step={0.1} min={0.4} max={2} bind:value={s.min_width} onchange={change} hint={t('Anything thinner in the picture is made this wide. Twice the nozzle is a good start.')} />
 </section>
 
 <section>
   <header>
-    <h3>Test print</h3>
+    <h3>{t('Test print')}</h3>
     <button class="button small" disabled={!!getting} onclick={() => get('test')}><Icon name="down" size={16} /> STL</button>
   </header>
-  <p class="note">A small plate that shows what your printer needs. Signs on it say where to try the switch, a magnet and the LED. Then pick what fitted:</p>
+  <p class="note">{t('A small plate that shows what your printer needs. Signs on it say where to try the switch, a magnet and the LED. Then pick what fitted:')}</p>
   <Choice
-    label="Holes with this many dots fit"
+    label={t('Holes with this many dots fit')}
     value={s.clearance}
     options={[
       { value: 0, label: '1' },
@@ -104,7 +105,7 @@
     onpick={(v) => set(() => (s.clearance = v))}
   />
   <Choice
-    label="Narrowest bar that came out clean, mm"
+    label={t('Narrowest bar that came out clean, mm')}
     value={s.bridge_width}
     options={[0.4, 0.6, 0.8, 1, 1.4].map((v) => ({ value: v, label: `${v}` }))}
     onpick={(v) => set(() => (s.bridge_width = v))}
@@ -112,9 +113,9 @@
 </section>
 
 <section>
-  <h3>Printer</h3>
+  <h3>{t('Printer')}</h3>
   <div class="bed">
-    {#each ['Width', 'Depth', 'Height'] as name, i (name)}
+    {#each [t('Width'), t('Depth'), t('Height')] as name, i (i)}
       <label>
         {name}
         <input

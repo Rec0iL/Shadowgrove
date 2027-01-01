@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { studio } from '../lib/state.svelte';
   import Slider from './Slider.svelte';
 
@@ -8,15 +9,15 @@
 
   /** Sockets that are easy to buy. `art` is drawn to scale, 3.6 to the millimetre, the middle of the front edge at 0, 0. */
   const PRESETS = [
-    { usb_mount: 'board', usb_width: 21.5, usb_length: 12.5, name: 'Board', size: '21.5 × 12.5', art: 'red' },
-    { usb_mount: 'board', usb_width: 20, usb_length: 14, name: 'Board', size: '20 × 14', art: 'blue' },
-    { usb_mount: 'plate', usb_width: 20, usb_height: 6.8, usb_thickness: 1.5, name: 'Screw-on', size: '20 × 6.8', art: 'plate' },
+    { usb_mount: 'board', usb_width: 21.5, usb_length: 12.5, size: '21.5 × 12.5', art: 'red' },
+    { usb_mount: 'board', usb_width: 20, usb_length: 14, size: '20 × 14', art: 'blue' },
+    { usb_mount: 'plate', usb_width: 20, usb_height: 6.8, usb_thickness: 1.5, size: '20 × 6.8', art: 'plate' },
   ] as const;
   type Preset = (typeof PRESETS)[number];
   const is = (p: Preset) =>
     p.usb_mount === s.usb_mount && p.usb_width === s.usb_width
     && (p.usb_mount === 'board' ? p.usb_length === s.usb_length : p.usb_height === s.usb_height && p.usb_thickness === s.usb_thickness);
-  const pick = ({ name: _, size: __, art: ___, ...measures }: Preset) => {
+  const pick = ({ size: _, art: __, ...measures }: Preset) => {
     Object.assign(s, measures);
     studio.changed();
   };
@@ -24,7 +25,7 @@
 </script>
 
 <fieldset>
-  <legend>Your socket</legend>
+  <legend>{t('Your socket')}</legend>
   <div class="cards">
     {#each PRESETS as p (p.size)}
       <label class={{ on: is(p) }}>
@@ -50,23 +51,23 @@
             <rect x="20" y="-32" width="4" height="7" fill="#1b1b20" /><rect x="27" y="-32" width="4" height="7" fill="#1b1b20" />
           {/if}
         </svg>
-        <b>{p.name}</b><span>{p.size} mm</span>
+        <b>{p.art === 'plate' ? t('Screw-on') : t('Board')}</b><span>{p.size} mm</span>
       </label>
     {/each}
   </div>
 </fieldset>
 <p class="note">
   {s.usb_mount === 'board'
-    ? 'The board is glued onto a bench in the base.'
-    : 'The plate slides into a slot from above. The slot takes the push of the plug: no screws needed.'}
-  Another one? Pick the kind that looks like yours, then set its measures.
+    ? t('The board is glued onto a bench in the base.')
+    : t('The plate slides into a slot from above. The slot takes the push of the plug: no screws needed.')}
+  {t('Another one? Pick the kind that looks like yours, then set its measures.')}
 </p>
-<Slider label={s.usb_mount === 'board' ? 'Width of the board' : 'Width of the plate'} unit=" mm" step={0.1} min={s.usb_mount === 'board' ? 12 : 16} max={30} bind:value={s.usb_width} onchange={change} hint={s.usb_mount === 'board' ? 'Along the side the socket looks out of.' : undefined} />
+<Slider label={s.usb_mount === 'board' ? t('Width of the board') : t('Width of the plate')} unit=" mm" step={0.1} min={s.usb_mount === 'board' ? 12 : 16} max={30} bind:value={s.usb_width} onchange={change} hint={s.usb_mount === 'board' ? t('Along the side the socket looks out of.') : undefined} />
 {#if s.usb_mount === 'board'}
-  <Slider label="Length of the board" unit=" mm" step={0.1} min={8} max={25} bind:value={s.usb_length} onchange={change} hint="From the socket's side to the back." />
+  <Slider label={t('Length of the board')} unit=" mm" step={0.1} min={8} max={25} bind:value={s.usb_length} onchange={change} hint={t('From the socket\'s side to the back.')} />
 {:else}
-  <Slider label="Height of the plate" unit=" mm" step={0.1} min={4} max={14} bind:value={s.usb_height} onchange={change} />
-  <Slider label="Thickness of the plate" unit=" mm" step={0.1} min={0.8} max={3} bind:value={s.usb_thickness} onchange={change} />
+  <Slider label={t('Height of the plate')} unit=" mm" step={0.1} min={4} max={14} bind:value={s.usb_height} onchange={change} />
+  <Slider label={t('Thickness of the plate')} unit=" mm" step={0.1} min={0.8} max={3} bind:value={s.usb_thickness} onchange={change} />
 {/if}
 
 <style>

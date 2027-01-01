@@ -27,7 +27,7 @@ impl Picture {
 
     /// Inverted, blurred and shifted so that 0.5 is the outline.
     pub fn prepared(&self, p: &Placement) -> Picture {
-        let mut ink = self.ink.clone();
+        let mut ink = if p.surround { self.run_on(p.layout == Layout::Ring) } else { self.ink.clone() };
         if p.invert {
             for v in &mut ink {
                 *v = 1.0 - *v;
@@ -46,6 +46,28 @@ impl Picture {
             *v = (*v + shift).clamp(0.0, 1.0);
         }
         Picture { ink, ..*self }
+    }
+
+    /// The ink with what lies just inside its edge going on past it. The edge itself is soft: made darker or
+    /// blurred, it would leave a thin line of light before the shadow that surrounds the picture.
+    /// The preview does the same (picture.ts). `ring`: left and right are no edges.
+    fn run_on(&self, ring: bool) -> Vec<f32> {
+        let (w, h) = (self.w, self.h);
+        let inside = |i: usize, n: usize| i.clamp(2.min((n - 1) / 2), n - 1 - 2.min((n - 1) / 2));
+        let (mx, my) = (w as f64 / 2.0, h as f64 / 2.0);
+        let from = |x: usize, y: usize| {
+            if ring || self.round <= 2.0 {
+                return (if ring { x } else { inside(x, w) }, inside(y, h));
+            }
+            let (dx, dy) = (x as f64 + 0.5 - mx, y as f64 + 0.5 - my);
+            let far = dx.hypot(dy);
+            if far <= self.round - 1.0 {
+                return (x, y);
+            }
+            let k = (self.round - 2.0) / far;
+            ((mx + dx * k) as usize, (my + dy * k) as usize)
+        };
+        (0..w * h).map(|i| from(i % w, i / w)).map(|(x, y)| self.ink[y * w + x]).collect()
     }
 
     fn at(&self, x: i64, y: i64, outside: f64) -> f64 {
@@ -175,6 +197,28 @@ mod tests {
         // A quarter turn counter-clockwise brings it to the top left.
         at.rotation = 90.0;
         assert!(p.wanted(&at, 0.0, -40.0, 70.0) > 0.99);
+    }
+
+    #[test]
+    fn no_light_between_a_dark_edge_and_the_dark_around_it() {
+        use crate::patterns::{Kind, Pattern, make};
+        // A disc, and a square with the soft border a picture of the user's has.
+        let n = 60;
+        let soft = |i: usize| i % n == 0 || i % n == n - 1 || i / n == 0 || i / n == n - 1;
+        let square = Picture::from_bytes(n, n, &(0..n * n).map(|i| if soft(i) { 0 } else { 255 }).collect::<Vec<_>>()).unwrap();
+        for (p, edge) in [(make(&Pattern { kind: Kind::Stars, seed: 1, detail: 0.4 }), 480.0), (square, 30.0)] {
+            for (threshold, smooth) in [(0.5, 0.0), (0.95, 0.0), (0.7, 5.0), (0.5, 20.0)] {
+                let at = Placement { width: p.w as f64, surround: true, threshold, smooth, ..Default::default() };
+                let q = p.prepared(&at);
+                // Towards 20 degrees neither has anything but dark at its edge.
+                let (s, c) = 20f64.to_radians().sin_cos();
+                let far = if p.round > 0.0 { edge } else { edge / c };
+                for k in -30..30 {
+                    let d = far + f64::from(k) * 0.1;
+                    assert!(q.wanted(&at, 0.0, d * c, d * s) > 0.5, "{edge} {threshold} {smooth}: {k}");
+                }
+            }
+        }
     }
 
     #[test]

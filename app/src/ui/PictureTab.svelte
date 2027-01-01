@@ -8,6 +8,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { engine } from '../lib/engine';
+  import { t } from '../lib/i18n.svelte';
   import { paint } from '../lib/picture';
   import { isRing, studio } from '../lib/state.svelte';
   import { PATTERNS } from '../lib/types';
@@ -18,16 +19,16 @@
 
   let { onfit }: { onfit: () => void } = $props();
 
-  const NAMES: Record<PatternKind, string> = {
-    tree: 'Tree of life',
-    mandala: 'Mandala',
-    stars: 'Night sky',
-    cells: 'Leaded glass',
-    leaves: 'Leaves',
-    skyline: 'Skyline',
-    forest: 'Forest',
-    mountains: 'Mountains',
-  };
+  const NAMES: Record<PatternKind, string> = $derived({
+    tree: t('Tree of life'),
+    mandala: t('Mandala'),
+    stars: t('Night sky'),
+    cells: t('Leaded glass'),
+    leaves: t('Leaves'),
+    skyline: t('Skyline'),
+    forest: t('Forest'),
+    mountains: t('Mountains'),
+  });
 
   let thumbs = $state.raw(drawn);
   let over = $state(false);
@@ -78,10 +79,10 @@
 >
   {#if src.type === 'image' && studio.ink}
     <canvas width="120" height="120" {@attach draw(studio.ink)}></canvas>
-    <span><b>{src.name}</b><small class="note">Click to choose another picture</small></span>
+    <span><b>{src.name}</b><small class="note">{t('Click to choose another picture')}</small></span>
   {:else}
     <Icon name="upload" size={24} />
-    <span><b>Use your own picture</b><small class="note">SVG, PNG or JPG. Dark areas become shadow.</small></span>
+    <span><b>{t('Use your own picture')}</b><small class="note">{t('SVG, PNG or JPG. Dark areas become shadow.')}</small></span>
   {/if}
 </button>
 <input
@@ -97,15 +98,15 @@
 
 {#if src.type === 'image' && studio.ink?.uneven}
   <Toggle
-    label="Make it perfectly even"
-    hint="This picture repeats round its middle. Small flaws in the drawing are evened out, so the bridges come out even too."
+    label={t('Make it perfectly even')}
+    hint={t('This picture repeats round its middle. Small flaws in the drawing are evened out, so the bridges come out even too.')}
     checked={!src.as_drawn}
     onpick={(v) => studio.setSource({ ...src, as_drawn: !v })}
   />
 {/if}
 
 <fieldset>
-  <legend>Or draw one</legend>
+  <legend>{t('Or draw one')}</legend>
   <div class="kinds">
     {#each PATTERNS as kind (kind)}
       <label class={{ on: src.type === 'pattern' && src.kind === kind }}>
@@ -128,7 +129,7 @@
 {#if src.type === 'pattern'}
   <div class="with">
     <Slider
-      label="Detail"
+      label={t('Detail')}
       min={0}
       max={100}
       unit=" %"
@@ -143,17 +144,17 @@
       class="button dice"
       onclick={() => src.type === 'pattern' && studio.setSource({ ...src, seed: (src.seed % 99999) + 1 })}
     >
-      <Icon name="dice" /> Another one
+      <Icon name="dice" /> {t('Another one')}
     </button>
   </div>
 {/if}
 
 <Choice
-  label="Arrangement"
+  label={t('Arrangement')}
   value={s.placement.layout}
   options={[
-    { value: 'flat', label: 'One picture' },
-    { value: 'ring', label: 'Ring round the lamp' },
+    { value: 'flat', label: t('One picture') },
+    { value: 'ring', label: t('Ring round the lamp') },
   ]}
   onpick={(v) => {
     s.placement.layout = v;
@@ -161,7 +162,7 @@
   }}
 />
 <Toggle
-  label="Swap light and dark"
+  label={t('Swap light and dark')}
   checked={s.placement.invert}
   onpick={(v) => {
     s.placement.invert = v;
@@ -169,8 +170,8 @@
   }}
 />
 <Toggle
-  label="Darken around the picture"
-  hint="Everything outside the picture becomes shadow. The shade goes on up past the light."
+  label={t('Darken around the picture')}
+  hint={t('Everything outside the picture becomes shadow. The shade goes on up past the light.')}
   checked={s.placement.surround}
   onpick={(v) => {
     s.placement.surround = v;
@@ -179,8 +180,8 @@
 />
 {#if !ceiling && !s.placement.surround}
   <Toggle
-    label="Black out the rest"
-    hint="The shade goes on up past the light, so light only leaves through the picture. Posts in the corners, two bridges wide, hold the upper part; you see them as lines on the wall."
+    label={t('Black out the rest')}
+    hint={t('The shade goes on up past the light, so light only leaves through the picture. Posts in the corners, two bridges wide, hold the upper part; you see them as lines on the wall.')}
     checked={s.blackout}
     onpick={(v) => {
       s.blackout = v;
@@ -189,34 +190,34 @@
   />
 {/if}
 {#if src.type === 'image'}
-  <Slider label="Shadow starts at" unit=" %" min={5} max={95} show={(v) => v * 100} read={(v) => v / 100} bind:value={s.placement.threshold} onchange={change} />
-  <Slider label="Smooth the outline" min={0} max={20} bind:value={s.placement.smooth} onchange={change} />
+  <Slider label={t('Shadow starts at')} unit=" %" min={5} max={95} show={(v) => v * 100} read={(v) => v / 100} bind:value={s.placement.threshold} onchange={change} />
+  <Slider label={t('Smooth the outline')} min={0} max={20} bind:value={s.placement.smooth} onchange={change} />
 {/if}
 
 <section>
   <header>
-    <h3>{s.placement.layout === 'ring' ? 'Ring' : 'Place on the ' + (ceiling ? 'ceiling' : 'wall')}</h3>
-    <button class="button small" onclick={onfit}><Icon name="fit" size={16} /> Fit to lamp</button>
+    <h3>{s.placement.layout === 'ring' ? t('Ring') : ceiling ? t('Place on the ceiling') : t('Place on the wall')}</h3>
+    <button class="button small" onclick={onfit}><Icon name="fit" size={16} /> {t('Fit to lamp')}</button>
   </header>
   {#if s.placement.layout === 'ring'}
-    <Slider label="Height of the ring" unit=" cm" min={ceiling ? 20 : 5} max={ceiling ? 160 : 60} show={(v) => v / 10} read={(v) => v * 10} bind:value={s.placement.ring_height} onchange={change} />
-    <Slider label="Repeats" min={1} max={8} bind:value={s.placement.ring_repeat} onchange={change} />
-    <Slider label="Turn" unit="°" min={-180} max={180} bind:value={s.placement.rotation} onchange={change} />
+    <Slider label={t('Height of the ring')} unit=" cm" min={ceiling ? 20 : 5} max={ceiling ? 160 : 60} show={(v) => v / 10} read={(v) => v * 10} bind:value={s.placement.ring_height} onchange={change} />
+    <Slider label={t('Repeats')} min={1} max={8} bind:value={s.placement.ring_repeat} onchange={change} />
+    <Slider label={t('Turn')} unit="°" min={-180} max={180} bind:value={s.placement.rotation} onchange={change} />
   {:else}
-    <p class="note">Drag it, or pull its corners and the round handle.</p>
+    <p class="note">{t('Drag it, or pull its corners and the round handle.')}</p>
     <Toggle
-      label="Snap into place"
-      hint="To the lamp's middle, and to straight or 45° when you turn it. A line shows what it caught. Alt does the opposite while you hold it."
+      label={t('Snap into place')}
+      hint={t('To the lamp\'s middle, and to straight or 45° when you turn it. A line shows what it caught. Alt does the opposite while you hold it.')}
       checked={studio.snap}
       onpick={(v) => studio.setSnap(v)}
     />
-    <Slider label="Width" unit=" cm" min={ceiling ? 40 : 15} max={ceiling ? 500 : 150} show={(v) => v / 10} read={(v) => v * 10} bind:value={s.placement.width} onchange={change} />
-    <Slider label="Sideways" unit=" cm" step={0.5} min={ceiling ? -150 : -50} max={ceiling ? 150 : 50} show={(v) => v / 10} read={(v) => v * 10} bind:value={s.placement.x} onchange={change} />
-    <Slider label="Up and down" unit=" cm" step={0.5} min={ceiling ? -150 : -50} max={ceiling ? 150 : 50} show={(v) => v / 10} read={(v) => v * 10} bind:value={s.placement.y} onchange={change} />
-    <Slider label="Turn" unit="°" min={-180} max={180} bind:value={s.placement.rotation} onchange={change} />
+    <Slider label={t('Width')} unit=" cm" min={ceiling ? 40 : 15} max={ceiling ? 500 : 150} show={(v) => v / 10} read={(v) => v * 10} bind:value={s.placement.width} onchange={change} />
+    <Slider label={t('Sideways')} unit=" cm" step={0.5} min={ceiling ? -150 : -50} max={ceiling ? 150 : 50} show={(v) => v / 10} read={(v) => v * 10} bind:value={s.placement.x} onchange={change} />
+    <Slider label={t('Up and down')} unit=" cm" step={0.5} min={ceiling ? -150 : -50} max={ceiling ? 150 : 50} show={(v) => v / 10} read={(v) => v * 10} bind:value={s.placement.y} onchange={change} />
+    <Slider label={t('Turn')} unit="°" min={-180} max={180} bind:value={s.placement.rotation} onchange={change} />
   {/if}
   {#if src.type === 'pattern' && isRing(src.kind) && s.mode === 'wall' && s.sides !== 0}
-    <p class="note">A ring looks best on a round shade.</p>
+    <p class="note">{t('A ring looks best on a round shade.')}</p>
   {/if}
 </section>
 

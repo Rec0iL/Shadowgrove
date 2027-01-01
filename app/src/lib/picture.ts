@@ -168,6 +168,25 @@ export function trim(p: Ink, asDrawn = false): Ink {
   return { w, h, data, round: 0, uneven };
 }
 
+/** The ink with what lies just inside its edge going on past it, as in the engine (picture.rs, `run_on`). */
+export function runOn(ink: Ink, ring: boolean): Uint8Array {
+  const { w, h, data, round } = ink;
+  const out = new Uint8Array(w * h);
+  const inside = (i: number, n: number) => Math.min(Math.max(i, Math.min(2, (n - 1) >> 1)), n - 1 - Math.min(2, (n - 1) >> 1));
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let [u, v] = [x, y];
+      if (ring || round <= 2) [u, v] = [ring ? x : inside(x, w), inside(y, h)];
+      else {
+        const [dx, dy] = [x + 0.5 - w / 2, y + 0.5 - h / 2];
+        const far = Math.hypot(dx, dy);
+        if (far > round - 1) [u, v] = [Math.floor(w / 2 + (dx * (round - 2)) / far), Math.floor(h / 2 + (dy * (round - 2)) / far)];
+      }
+      out[y * w + x] = data[v * w + u];
+    }
+  return out;
+}
+
 /** Paints ink into a canvas in the text's colour, scaled to fit. */
 export function paint(canvas: HTMLCanvasElement, ink: Ink, colour: string) {
   const full = new OffscreenCanvas(ink.w, ink.h);

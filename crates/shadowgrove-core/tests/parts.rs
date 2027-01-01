@@ -418,7 +418,7 @@ fn bundle_holds_every_part() {
     let pic = make(&Pattern { kind: Kind::Cells, seed: 1, detail: 0.2 });
     let mut parts = base::build(&s, &pic);
     parts.extend(build_shade(&s, &pic).0);
-    let bytes = export::bundle(&s, &parts.iter().collect::<Vec<_>>()).unwrap();
+    let bytes = export::bundle(&parts.iter().collect::<Vec<_>>(), &export::assembly(&s, &parts.iter().collect::<Vec<_>>())).unwrap();
     let zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     let names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
     assert_eq!(names.len(), parts.len() + 3, "{names:?}");

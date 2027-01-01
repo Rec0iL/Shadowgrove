@@ -52,7 +52,7 @@ function helpers() {
 }
 
 /** One Chrome with the page open. */
-async function open({ width, height, graphics }) {
+async function open({ width, height, graphics, lang = 'en' }) {
   const dir = fs.mkdtempSync(path.join(tmp, 'chrome-'));
   const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, `--window-size=${width},${height}`, '--no-first-run', '--allow-file-access-from-files', '--disable-gpu',
     ...(graphics ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--disable-3d-apis']), ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: 'ignore' });
@@ -90,6 +90,8 @@ async function open({ width, height, graphics }) {
   await t.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   await t.send('Page.setInterceptFileChooserDialog', { enabled: true });
   await t.send('Browser.setDownloadBehavior', { behavior: 'deny', eventsEnabled: true });
+  // Controls are found by their English names, whatever this computer speaks.
+  await t.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('shadowgrove-lang', '${lang}')` });
   await t.send('Page.navigate', { url: `file://${app}/dist/index.html` });
   await t.until('the page', () => !!document.querySelector('.tab'));
   await t.ask(helpers);
@@ -223,15 +225,54 @@ async function guide(t, at) {
   await at('links', () => t.ask(() => { const bad = [...document.querySelectorAll('a')].filter((a) => !/^(https|mailto):/.test(a.href)); return bad.length ? `${bad.length} lead nowhere` : ''; }));
 }
 
+/** Every language: picked with the flag, nothing runs out of its place, on a large window and a phone. */
+async function languages(run, size) {
+  const t = await open({ ...size, graphics: false }), at = step(t, run), on = pressing(t);
+  const names = await t.ask(() => [...document.querySelectorAll('#languages button')].map((b) => [b.lang, b.textContent.trim()]));
+  const shot = async (name) => { if (process.env.SHOTS) fs.writeFileSync(path.join(process.env.SHOTS, `${run}-${name}.png`), Buffer.from((await t.send('Page.captureScreenshot')).data, 'base64')); };
+  const cut = () => t.ask(() => {
+    const out = new Set(), root = document.querySelector('dialog[open]') ?? document.body, walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode()); ) {
+      const e = n.parentElement;
+      if (!n.data.trim() || e.closest('.sr, script, style, svg, #languages') || !e.checkVisibility()) continue;
+      const box = e.closest('button, label, a, .number, aside, nav, dialog, .foot'), range = document.createRange();
+      range.selectNodeContents(n);
+      const [b, rows] = [box?.getBoundingClientRect(), [...range.getClientRects()].filter((r) => r.width > 1)];
+      if (!b || getComputedStyle(e).clipPath !== 'none') continue;
+      if (rows.some((r) => r.right > b.right + 1 || r.left < b.left - 1 || r.right > innerWidth + 1)) out.add(`"${n.data.trim()}" runs out of its place`);
+      if (e.closest('aside > fieldset, nav, .foot') && new Set(rows.map((r) => Math.round(r.top))).size > 1) out.add(`"${n.data.trim()}" takes two lines`);
+    }
+    const [nav, tools] = ['nav', '.corner'].map((s) => document.querySelector(s).getBoundingClientRect());
+    if (nav.right > tools.left) out.add('the views lie under the buttons beside them');
+    return [...out].join('; ');
+  });
+  await t.until('the parts', () => !document.querySelector('.work.busy') && !document.querySelector('.foot .main')?.disabled);
+  for (const [lang, name] of names) await at(name, async () => {
+    await on('.corner > button:last-of-type'); await wait(50); if (lang === names[0][0]) await shot('list');
+    await on(`#languages button[lang=${lang}]`);
+    if (await t.ask(() => document.querySelector('#languages').matches(':popover-open'))) return 'the list stays open';
+    if ((await t.ask(() => document.documentElement.lang)).slice(0, 2) !== lang || (await t.ask(() => localStorage.getItem('shadowgrove-lang'))) !== lang) return 'is not chosen';
+    const bad = [];
+    for (const i of [2, 1, 0]) { const p = await t.ask((i) => ui.place(document.querySelectorAll('aside > fieldset input')[i]), i); if (p.why) return p.why; await t.click(p.x, p.y); bad.push(await cut()); await shot(`${lang}-${i}`); }
+    await on('.foot .main'); bad.push(await cut()); await shot(`${lang}-guide`); await t.ask(() => document.querySelector('dialog[open]').close());
+    return bad.filter(Boolean).join('; ');
+  });
+  await t.close(); return names.length;
+}
+
 const big = { width: 1300, height: 900 }, phone = { width: 390, height: 844 };
-const runs = { wall: () => sidebar('wall', { ...big, mode: 'Wall' }), corner: () => sidebar('corner', { ...big, mode: 'Corner' }), ceiling: () => sidebar('ceiling', { ...big, mode: 'Ceiling' }), phone: () => sidebar('phone', { ...phone, mode: 'Wall' }), stage: () => stage('stage', big), guide: () => stage('guide', big) };
+const runs = { wall: () => sidebar('wall', { ...big, mode: 'Wall' }), corner: () => sidebar('corner', { ...big, mode: 'Corner' }), ceiling: () => sidebar('ceiling', { ...big, mode: 'Ceiling' }), phone: () => sidebar('phone', { ...phone, mode: 'Wall' }), stage: () => stage('stage', big), guide: () => stage('guide', big), languages: () => languages('languages', big), languagesPhone: () => languages('languagesPhone', phone) };
 const only = process.argv.slice(2), t0 = Date.now();
-await Promise.all(Object.entries(runs).filter(([n]) => !only.length || only.includes(n)).map(async ([n, f]) => { try { console.log(`${n}: ${await f()} controls, ${Math.round((Date.now() - t0) / 1000)} s`); } catch (e) { problems.push(`${n}: ${e.message}`); } }));
+const run = async ([n, f]) => { try { console.log(`${n}: ${await f()} controls, ${Math.round((Date.now() - t0) / 1000)} s`); } catch (e) { problems.push(`${n}: ${e.message}`); } };
+const chosen = Object.entries(runs).filter(([n]) => !only.length || only.includes(n));
+// ONE=1: one browser after the other, for a computer that is also used for something else.
+if (process.env.ONE) for (const r of chosen) await run(r);
+else await Promise.all(chosen.map(run));
 if (!only.length) {
   // Every label in the source has to have been met above, so nothing new goes untested.
   const met = [...seen].join('\n');
   for (const f of ['PictureTab', 'LampTab', 'Socket', 'PrintTab']) {
-    const src = fs.readFileSync(`${app}/src/ui/${f}.svelte`, 'utf8'), labels = [...src.matchAll(/\blabel(?:="([^"{]+)"|: '([^']+)'|=\{[^}]*?\? '([^']+)' : '([^']+)')/g)].flatMap((m) => m.slice(1).filter(Boolean));
+    const src = fs.readFileSync(`${app}/src/ui/${f}.svelte`, 'utf8'), labels = [...src.matchAll(/\blabel(?:=\{([^}]*)\}|: (t\('[^']+'\)))/g)].flatMap((m) => [...(m[1] ?? m[2]).matchAll(/t\('([^']+)'\)/g)].map((m) => m[1]));
     for (const l of new Set(labels)) if (!met.includes(l)) problems.push(`${f}: "${l}" was never met`);
   }
 }

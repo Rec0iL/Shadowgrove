@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { runOn } from './picture';
 import type { Ink, Spec, Vec3 } from './types';
 
 /** Points of the LED the live shadow is drawn from. */
@@ -300,15 +301,17 @@ export function lid(s: Spec, z: Sizes): { top: THREE.BufferGeometry; picture: TH
 }
 
 let shown: Ink | undefined;
+let shownAs = '';
 
 /** Sets the shared values. Costs microseconds, unless the picture itself is another one. */
 export function aim(s: Spec, z: Sizes, ink: Ink) {
   const o = optics;
   const p = s.placement;
-  if (ink !== shown) {
-    shown = ink;
+  const as = p.surround ? p.layout : '';
+  if (ink !== shown || as !== shownAs) {
+    [shown, shownAs] = [ink, as];
     o.uInk.value?.dispose();
-    const t = new THREE.DataTexture(ink.data, ink.w, ink.h, THREE.RedFormat);
+    const t = new THREE.DataTexture(p.surround ? runOn(ink, p.layout === 'ring') : ink.data, ink.w, ink.h, THREE.RedFormat);
     t.unpackAlignment = 1;
     t.wrapS = THREE.RepeatWrapping;
     t.magFilter = THREE.LinearFilter;

@@ -99,9 +99,10 @@ fn mesh_object(x: &mut String, id: usize, p: &Part) {
     x.push_str("</triangles></mesh></object>\n");
 }
 
-/// Everything in one ZIP: base and shade as 3MF, each part as STL, and how it goes together.
-pub fn bundle(s: &Spec, parts: &[&Part]) -> Result<Vec<u8>> {
-    let mut files = vec![("ASSEMBLY.md".to_string(), assembly(s, parts).into_bytes())];
+/// Everything in one ZIP: base and shade as 3MF, each part as STL, and how it goes together (`assembly`, or a
+/// translation of it).
+pub fn bundle(parts: &[&Part], guide: &str) -> Result<Vec<u8>> {
+    let mut files = vec![("ASSEMBLY.md".to_string(), guide.into())];
     let of = |g: &[Group]| parts.iter().copied().filter(|p| g.contains(&p.group)).collect::<Vec<_>>();
     for (name, group) in [("base", of(&[Group::Base, Group::Cover])), ("shade", of(&[Group::Shade]))] {
         if !group.is_empty() {
@@ -239,9 +240,9 @@ pub fn steps(s: &Spec, inlay: bool) -> Vec<Step> {
     let place = if s.cornered() { "in front of" } else { "beside" };
     let (plus, minus) = if s.star() { ("the wire from +", "wire from -") } else { ("the long leg", "short leg") };
     add("wire", "Solder and test", &if battery {
-        format!("With the stem still {place} the base: battery plus to the switch, switch to {plus}, {minus} to battery minus. Insulate every joint. Then switch it on: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again.")
+        format!("The stem still lies {place} the base. Battery plus to the switch, switch to {plus}, {minus} to battery minus. Insulate every joint. Then switch it on: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again.")
     } else {
-        format!("With the stem still {place} the base: socket plus to the resistor, resistor to the switch, switch to {plus}, {minus} to socket minus. Insulate every joint, then plug it in and switch it on: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again and unplug it.")
+        format!("The stem still lies {place} the base. Socket plus to the resistor, resistor to the switch, switch to {plus}, {minus} to socket minus. Insulate every joint, then plug it in and switch it on: the LED has to light up. If it stays dark, its two wires are swapped. Switch it off again and unplug it.")
     });
     add("close", "Close the base", if s.cornered() {
         "Put the stem into its seat in the fold, its window down, tuck the wires in. The light does not fit through the cover: slide a half in from each side, along its wall up to the stem, and press it down."

@@ -1,7 +1,7 @@
 // A star that is drawn a little unevenly becomes exactly even; other pictures stay as they are.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { trim } from '../src/lib/picture.ts';
+import { runOn, trim } from '../src/lib/picture.ts';
 
 const N = 600;
 /** Draws `dark` into a square, with soft edges left out. */
@@ -41,4 +41,13 @@ test('what is not regular stays as it is', () => {
   for (let i = 0; i < N * N; i++) if (Math.hypot((i % N) - 300, 300 - Math.floor(i / N) - 230) < 90) missing.data[i] = 0;
   const lines = draw((x, y) => Math.hypot(x, y) < 250 && ((x * 0.8 + y * 0.6) % 6 + 6) % 6 < 3);
   for (const p of [heart, missing, lines, draw((x, y) => Math.hypot(x, y) < 200)]) assert.ok(!trim(p).uneven);
+});
+
+test('with darkness around it, a dark edge is dark up to the last pixel', () => {
+  const soft = (i: number) => Math.min(i % 9, Math.floor(i / 9), 8 - (i % 9), 8 - Math.floor(i / 9)) < 1;
+  const square = { w: 9, h: 9, round: 0, data: Uint8Array.from({ length: 81 }, (_, i) => (soft(i) ? 90 : 255)) };
+  assert.ok(runOn(square, false).every((v) => v === 255));
+  const far = (i: number) => Math.hypot((i % 40) - 19.5, Math.floor(i / 40) - 19.5);
+  const disc = { w: 40, h: 40, round: 18, data: Uint8Array.from({ length: 1600 }, (_, i) => 255 * Math.min(Math.max(18.5 - far(i), 0), 1)) };
+  assert.ok(runOn(disc, false).every((v) => v === 255));
 });

@@ -183,7 +183,7 @@ pub unsafe extern "C" fn build(what: u32, ptr: *mut u8, len: usize) -> u64 {
     })
 }
 
-/// A file from what was built last. `what`: "bundle", "shade", "base", "test", or a part's file name.
+/// A file from what was built last. `what`: "guide", "bundle" with the guide from its second line on, "shade", "base", "test", or a part's file name.
 ///
 /// # Safety
 /// `ptr` must come from `reserve(len)`.
@@ -195,8 +195,11 @@ pub unsafe extern "C" fn file(ptr: *mut u8, len: usize) -> u64 {
         let shade: Vec<&Part> = s.shade.iter().filter(real).collect();
         let base: Vec<&Part> = s.base.iter().collect();
         let every: Vec<&Part> = base.iter().chain(&shade).copied().collect();
-        let made = match what.as_str() {
-            "bundle" => export::bundle(&s.spec, &every).map(|b| ("shadowgrove-lamp.zip".to_string(), b)),
+        // The guide comes back in the user's language.
+        let (what, guide) = what.split_once('\n').unwrap_or((&what, ""));
+        let made = match what {
+            "guide" => Ok(("ASSEMBLY.md".to_string(), export::assembly(&s.spec, &every).into_bytes())),
+            "bundle" => export::bundle(&every, guide).map(|b| ("shadowgrove-lamp.zip".to_string(), b)),
             "shade" => export::threemf(&shade).map(|b| ("shadowgrove-shade.3mf".into(), b)),
             "base" => export::threemf(&base).map(|b| ("shadowgrove-base.3mf".into(), b)),
             "test" => Ok(("shadowgrove-test-print.stl".into(), s.test.iter().map(|p| export::stl(&p.printed())).next().unwrap_or_default())),

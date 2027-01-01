@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
+
   let {
     label,
     value = $bindable(),
@@ -45,7 +47,7 @@
     <input
       type="text"
       inputmode="decimal"
-      aria-label="{label}, exact value"
+      aria-label={t('{0}, exact value', label)}
       value={shown.toFixed(digits)}
       onchange={typed}
       onfocus={(e) => e.currentTarget.select()}

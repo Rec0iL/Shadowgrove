@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { say, t } from '../lib/i18n.svelte';
   import type { Built } from '../lib/types';
 
   let { base, shade }: { base: Built; shade: Built } = $props();
@@ -44,11 +45,11 @@
     <path class="light" d="M75.5 43.3 56.5 10.4M75.5 72.7 56.5 105.6M65.0 25.1A38 38 0 0 0 65.0 90.9" />
     <path class="light hidden" d="M79.8 34.4 74.4 3.8M79.8 81.6 74.4 112.2" />
     <path class="light" d="M62.2 15.2A48 48 0 0 1 73.2 11.2M68.2 10.0L73.2 11.2l-3.6 4.2M62.2 100.8A48 48 0 0 0 73.2 104.8M68.2 106.0L73.2 104.8l-3.6 -4.2" />
-    <text x="16" y="62">120°</text><text x="82" y="16">wider is better</text>
+    <text x="16" y="62">120°</text><text x="82" y="16">{t('wider is better')}</text>
     <path d="M98 {58 - r}h-8a{r} {r} 0 0 0 0 {2 * r}h8zM98 {55 - r}h7v{2 * r + 6}h-7z" />
     <path d="M105 50h88M105 66h66M90 50h6v5M90 66h6v-5" />
     <text x="198" y="54">+</text><text x="176" y="70">−</text>
-    {@render across(98, 94, 95, 'long leg: plus')}
+    {@render across(98, 94, 95, t('long leg: plus'))}
     {@render down(128, 58 - r, 2 * r, '')}
     <text x="134" y="62">Ø {mm(s.led_d)}</text>
   {:else if id === 'switch' && s.switch_kind === 'slot'}
@@ -61,25 +62,25 @@
     <path d="M83 {52 - h / 4}h14M83 {52 + h / 4}h14" />
     <rect x={172 - w / 2 - r} y={52 - h / 2 - r} width={w + 2 * r} height={h + 2 * r} rx="2" />
     <rect x={172 - w / 2} y={52 - h / 2} width={w} height={h} class="hidden" />
-    {@render across(31, 92, 66, `room for ${mm(Math.floor(kit.deep))}`)}
+    {@render across(31, 92, 66, t('room for {0}', mm(Math.floor(kit.deep))))}
     {@render across(172 - w / 2, 92, w, `${mm(s.slot_width)} × ${mm(s.slot_height)}`)}
   {:else if id === 'switch'}
     {const k = $derived(42 / s.switch_head)}
-    {const t = $derived(s.switch_hole * k)}
+    {const hole = $derived(s.switch_hole * k)}
     {const n = $derived(kit.nut * k)}
     {const body = $derived(18 * k)}
     <path class="axis" d="M8 56H140M176 20v72M144 56h64" />
     <rect x="26" y="35" width={2 * k} height="42" rx="1.5" />
     <rect x={26 - 2.6 * k} y="42" width={2.6 * k} height="28" rx="2" />
-    <rect x={26 + 2 * k} y={56 - t / 2} width={body} height={t} />
-    <path d={Array.from({ length: 7 }, (_, i) => `M${26 + (3 + i * 1.5) * k} ${56 - t / 2}l${-0.8 * k} ${t}`).join('')} class="thin" />
+    <rect x={26 + 2 * k} y={56 - hole / 2} width={body} height={hole} />
+    <path d={Array.from({ length: 7 }, (_, i) => `M${26 + (3 + i * 1.5) * k} ${56 - hole / 2}l${-0.8 * k} ${hole}`).join('')} class="thin" />
     <rect x={26 + 5 * k} y={56 - n / 2} width={2.4 * k} height={n} class="hidden" />
     <path d="M{26 + 2 * k + body} 49h{5 * k}M{26 + 2 * k + body} 63h{5 * k}" />
     <circle cx="176" cy="56" r="21" /><circle cx="176" cy="56" r="14" />
     <polygon class="hidden" points={hexagon(176, 56, n / 2)} />
-    {@render across(26 + 2 * k, 94, body + 5 * k, `room for ${mm(Math.floor(kit.deep))}`)}
+    {@render across(26 + 2 * k, 94, body + 5 * k, t('room for {0}', mm(Math.floor(kit.deep))))}
     {@render across(155, 94, 42, `Ø ${mm(s.switch_head)}`)}
-    <text x={26 + 2 * k + body / 2} y="18" text-anchor="middle">hole Ø {mm(s.switch_hole)}</text>
+    <text x={26 + 2 * k + body / 2} y="18" text-anchor="middle">{t('hole Ø {0}', mm(s.switch_hole))}</text>
   {:else if id === 'tube'}
     {const k = $derived(Math.min(110 / s.tube_length, 58 / s.tube_outer))}
     {const [o, i, l] = $derived([s.tube_outer * k, s.tube_inner * k, s.tube_length * k])}
@@ -88,7 +89,7 @@
     <path class="hidden" d="M18 {52 - i / 2}h{l}M18 {52 + i / 2}h{l}" />
     <circle cx="176" cy="52" r={o / 2} /><circle cx="176" cy="52" r={i / 2} />
     {@render across(18, 92, l, mm(s.tube_length))}
-    {@render across(176 - o / 2, 92, o, `Ø ${mm(s.tube_outer)}, in ${mm(s.tube_inner)}`)}
+    {@render across(176 - o / 2, 92, o, t('Ø {0}, in {1}', mm(s.tube_outer), mm(s.tube_inner)))}
   {:else if id === 'holder'}
     <rect x="10" y="22" width="120" height="66" rx="3" />
     {#each [27, 57] as y, i (y)}
@@ -97,7 +98,7 @@
     {/each}
     <path class="light" d="M124 22c0-12 8-12 14-14M116 22c0-14 10-16 20-18" />
     <rect x="156" y="22" width="33" height="66" rx="2" /><circle class="hidden" cx="173" cy="40" r="14" /><circle class="hidden" cx="173" cy="71" r="14" />
-    {@render across(10, 98, 120, '60 at most')}
+    {@render across(10, 98, 120, t('{0} at most', 60))}
     {@render across(156, 98, 33, '16')}
     {@render down(196, 22, 66, '33')}
   {:else if id === 'cells'}
@@ -107,15 +108,15 @@
     {@render down(180, 36, 36, 'Ø 14')}
   {:else if id === 'usb' && s.usb_mount === 'plate'}
     {const k = $derived(Math.min(104 / s.usb_width, 60 / s.usb_height))}
-    {const [w, h, t] = $derived([s.usb_width * k, s.usb_height * k, s.usb_thickness * k])}
+    {const [w, h, deep] = $derived([s.usb_width * k, s.usb_height * k, s.usb_thickness * k])}
     <rect x="14" y={54 - h / 2} width={w} height={h} rx="2" />
     <rect x={14 + w / 2 - 4.5 * k} y={54 - 1.6 * k} width={9 * k} height={3.2 * k} rx={1.6 * k} /><path d="M{14 + w / 2 - 3 * k} 54h{6 * k}" />
     {#each [-1, 1] as way (way)}<circle cx={14 + w / 2 + way * (w / 2 - 2.1 * k)} cy="54" r={1.05 * k} />{/each}
-    <rect x="156" y={54 - h / 2} width={t} height={h} /><rect x={156 + t} y={54 - 1.6 * k} width="26" height={3.2 * k} /><path d="M{182 + t} 51h14v6h-14" />
+    <rect x="156" y={54 - h / 2} width={deep} height={h} /><rect x={156 + deep} y={54 - 1.6 * k} width="26" height={3.2 * k} /><path d="M{182 + deep} 51h14v6h-14" />
     {@render across(14, 98, w, mm(s.usb_width))}
-    {@render across(156, 98, t, mm(s.usb_thickness))}
+    {@render across(156, 98, deep, mm(s.usb_thickness))}
     {@render down(20 + w, 54 - h / 2, h, mm(s.usb_height))}
-    <text x="116" y="16" text-anchor="middle">pads: V +, G −</text>
+    <text x="116" y="16" text-anchor="middle">{t('pads: V +, G −')}</text>
   {:else if id === 'usb'}
     {const k = $derived(Math.min(100 / s.usb_width, 64 / s.usb_length))}
     {const [w, l] = $derived([s.usb_width * k, s.usb_length * k])}
@@ -127,7 +128,7 @@
   {:else if id === 'resistor'}
     <path d="M14 56h54M152 56h54" /><path d="M68 56c0-20 14-18 22-14h40c8-4 22-6 22 14s-14 18-22 14H90c-8 4-22 6-22-14z" />
     <path class="thin" d="M84 42v28M98 42v28M112 42v28M136 41v30" />
-    <text x="110" y="98" text-anchor="middle">{s.led_kind === 'star' ? 47 : '100 to 150'} Ω</text>
+    <text x="110" y="98" text-anchor="middle">{s.led_kind === 'star' ? 47 : t('{0} to {1}', 100, 150)} Ω</text>
   {:else if id === 'magnets'}
     {const k = $derived(48 / s.magnet_d)}
     <path class="axis" d="M66 20v72M30 56h72" />
@@ -139,7 +140,7 @@
     {#each [40, 180] as x (x)}<circle cx={x} cy="40" r="13" /><circle class="hidden" cx={x} cy="40" r="6.5" /><path d="M{x - 7} 40h14M{x} 33v14" />{/each}
     {#if s.mode === 'corner'}<path d="M110 18v44" />{/if}
     {@render across(40, 72, s.mode === 'corner' ? 70 : 140, mm(Math.round((s.mode === 'corner' ? 1 : 2) * kit.hook[0])))}
-    <text x={s.mode === 'corner' ? 134 : 110} y="34" text-anchor="middle">{s.mode === 'corner' ? 'corner' : 'level'}</text>
+    <text x={s.mode === 'corner' ? 134 : 110} y="34" text-anchor="middle">{s.mode === 'corner' ? t('corner') : t('level')}</text>
   {:else}
     <path d="M40 74a26 26 0 1 1 52 0 26 26 0 1 1-52 0M46 74a20 20 0 1 1 40 0 20 20 0 1 1-40 0M52 74a14 14 0 1 1 28 0 14 14 0 1 1-28 0" transform="translate(0 -18)" />
     <path class="light" d="M66 82c26 0 30-14 48-14M66 86c30 0 34-10 52-10" />
@@ -149,21 +150,21 @@
 {/snippet}
 
 <div class="sheet">
-  <h3>To buy</h3>
+  <h3>{t('To buy')}</h3>
   <ul class="cards">
     {#each shade.needs as n (n.id)}
       <li>
         <svg viewBox="0 0 220 122" aria-hidden="true">{@render sketch(n.id)}</svg>
-        <h4><span>{n.count}×</span> {n.name}</h4>
-        <p>{n.text}</p>
+        <h4><span>{n.count}×</span> {say(n.name)}</h4>
+        <p>{say(n.text)}</p>
       </li>
     {/each}
   </ul>
-  <p class="note">Sketches in millimetres, each to its own scale.</p>
-  <h3>To print <span class="note">up to {grams} g in all</span></h3>
+  <p class="note">{t('Sketches in millimetres, each to its own scale.')}</p>
+  <h3>{t('To print')} <span class="note">{t('up to {0} g in all', grams)}</span></h3>
   <ul class="printed">
     {#each parts as p (p.file)}
-      <li><span>{p.name}</span><span class="note">{p.size.map((v) => v.toFixed(0)).join(' × ')} mm</span><span class="note g">{Math.round(p.grams)} g</span></li>
+      <li><span>{say(p.name)}</span><span class="note">{p.size.map((v) => v.toFixed(0)).join(' × ')} mm</span><span class="note g">{Math.round(p.grams)} g</span></li>
     {/each}
   </ul>
 </div>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { fade } from 'svelte/transition';
+  import { t } from '../lib/i18n.svelte';
   import type { Room } from '../lib/scene';
   import { studio } from '../lib/state.svelte';
 
@@ -151,7 +152,7 @@
       d={path(frame)}
       tabindex="0"
       role="application"
-      aria-label="Picture on the wall, {size}. Arrow keys move it, plus and minus change its size."
+      aria-label={t('Picture on the wall, {0}. Arrow keys move it, plus and minus change its size.', size)}
       onpointerdown={(e) => grab(e, 'move')}
       onpointermove={pull}
       onpointerup={drop}

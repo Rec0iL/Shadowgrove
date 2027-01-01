@@ -28,6 +28,7 @@ Nothing to install, no account. Your pictures stay on your computer.
 - **It holds together:** loose pieces get bridges, heavy ones as many bars as their weight needs (you set how much they must hold, or switch the bars off), and lines too thin to print are widened.
 - **How to build:** an animated guide puts your own lamp together step by step, wiring included, with a parts list and a sketch of everything to buy.
 - **Files:** STL and 3MF, ready to print, with the same list and steps as text.
+- **In your language:** English, German, Spanish, French, Italian, Dutch, Polish, Brazilian Portuguese, Japanese and Chinese. The flag at the top right switches.
 
 The base takes one LED (5 mm, or a 1 W one on a 20 mm star board), a switch (a push button that
 stays in or a small toggle switch, 4 to 22 mm, or a rectangular one that is pushed in) and either two AA batteries or USB-C (the usual socket boards and screw-on sockets, 12 to 30 mm wide).

@@ -1,4 +1,5 @@
 import { engine } from './engine';
+import { sayFile, t } from './i18n.svelte';
 import { inkFrom } from './picture';
 import { DEFAULTS, PATTERNS, type Built, type Ink, type Mode, type PatternKind, type Source, type Spec } from './types';
 
@@ -68,6 +69,7 @@ class Studio {
   /** The parts are not yet those of what is set. */
   stale = $state(true);
   busy = $state(false);
+  /** In English, for `t`. */
   error = $state('');
   message = $state('');
   past = $state.raw<string[]>([]);
@@ -133,15 +135,16 @@ class Studio {
   async setSource(source: Source) {
     const ring = source.type === 'pattern' && isRing(source.kind);
     const was = this.source.type === 'pattern' && isRing(this.source.kind);
-    const kept = { source: plain(this.source), layout: this.spec.placement.layout, invert: this.spec.placement.invert };
-    if (source.type === 'pattern' && this.source.type === 'image') this.spec.placement.invert = false;
+    const at = this.spec.placement;
+    const kept = { source: plain(this.source), placement: plain(at) };
+    // What was set for a picture of the user's: a pattern shows no sliders for the last two.
+    if (source.type === 'pattern' && this.source.type === 'image') [at.invert, at.threshold, at.smooth] = [false, 0.5, 0];
     this.source = source;
-    if (ring !== was || source.type === 'image') this.spec.placement.layout = ring ? 'ring' : 'flat';
+    if (ring !== was || source.type === 'image') at.layout = ring ? 'ring' : 'flat';
     if (await this.loadPicture()) this.changed();
     else {
       this.source = kept.source;
-      this.spec.placement.layout = kept.layout;
-      this.spec.placement.invert = kept.invert;
+      this.spec.placement = kept.placement;
     }
   }
 
@@ -161,7 +164,7 @@ class Studio {
         this.source = p.source;
         await this.loadPicture();
         this.changed();
-        this.say(`Opened ${file.name}`);
+        this.say(t('Opened {0}', file.name));
         return;
       }
       if (!file.type.startsWith('image/')) throw new Error('Choose an SVG, PNG, JPG or WebP picture, or a saved project.');
@@ -335,10 +338,12 @@ class Studio {
         while (this.running) await new Promise((ok) => setTimeout(ok, 40));
         if (this.error) return;
       }
-      const f = await engine.file(name);
+      // The engine writes English: the building steps go back in, in the user's language.
+      const guide = name === 'bundle' ? `\n${sayFile(new TextDecoder().decode((await engine.file('guide')).bytes))}` : '';
+      const f = await engine.file(name + guide);
       this.put(f.name, f.bytes);
-      if (f.note) this.put('shadowgrove-test-print.md', f.note, 'text/markdown');
-      this.say(`Saved ${f.name}`);
+      if (f.note) this.put('shadowgrove-test-print.md', sayFile(f.note), 'text/markdown');
+      this.say(t('Saved {0}', f.name));
     } catch (e) {
       this.fail(e);
     }
@@ -351,7 +356,7 @@ class Studio {
   }
 
   private fail(e: unknown) {
-    this.say(e instanceof Error ? e.message : String(e));
+    this.say(t(e instanceof Error ? e.message : String(e)));
   }
 }
 

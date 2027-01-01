@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { fade, fly, slide } from 'svelte/transition';
+  import { language, say, t } from './lib/i18n.svelte';
   import { Room, type View } from './lib/scene';
   import { studio } from './lib/state.svelte';
   import Choice from './ui/Choice.svelte';
@@ -8,6 +9,7 @@
   import Imprint, { LEGAL } from './ui/Imprint.svelte';
   import icon from '../../branding/icon.svg?inline';
   import Icon, { type IconName } from './ui/Icon.svelte';
+  import Language from './ui/Language.svelte';
   import LampTab from './ui/LampTab.svelte';
   import PictureTab from './ui/PictureTab.svelte';
   import Placer from './ui/Placer.svelte';
@@ -53,9 +55,9 @@
         id: 'loose',
         level: 'warn',
         icon: 'alert',
-        text: report.loose === 1 ? '1 bit is loose and would fall off.' : `${report.loose} bits are loose and would fall off.`,
+        text: t(report.loose === 1 ? '1 bit is loose and would fall off.' : '{0} bits are loose and would fall off.', report.loose),
         act: {
-          label: 'Add bridges',
+          label: t('Add bridges'),
           go: () => {
             studio.spec.bridges = true;
             studio.changed();
@@ -63,25 +65,25 @@
         },
       });
     const big = parts.find((p) => p.group !== 'loose' && !p.fits);
-    if (big) out.push({ id: 'big', level: 'warn', icon: 'alert', text: `${big.name} is larger than your printer's bed.` });
+    if (big) out.push({ id: 'big', level: 'warn', icon: 'alert', text: t('{0} is larger than your printer\'s bed.', say(big.name)) });
     if (parts.some((p) => p.group !== 'loose' && !p.closed))
-      out.push({ id: 'open', level: 'warn', icon: 'alert', text: 'A part has a hole in its surface. Change the thinnest line a little.' });
+      out.push({ id: 'open', level: 'warn', icon: 'alert', text: t('A part has a hole in its surface. Change the thinnest line a little.') });
     if (report.out_of_reach > 0.01)
       out.push({
         id: 'reach',
         level: 'warn',
         icon: 'fit',
-        text: `${pct(report.out_of_reach)} of the picture is further out than the lamp can show.`,
-        act: { label: 'Fit to lamp', go: fit },
+        text: t('{0} of the picture is further out than the lamp can show.', pct(report.out_of_reach)),
+        act: { label: t('Fit to lamp'), go: fit },
       });
     if (report.behind_base > 0.45 && studio.spec.cover_picture === 'none')
-      out.push({ id: 'behind', level: 'info', icon: 'alert', text: `The lamp itself covers ${pct(report.behind_base)} of the picture. Make it larger or move it.` });
+      out.push({ id: 'behind', level: 'info', icon: 'alert', text: t('The lamp itself covers {0} of the picture. Make it larger or move it.', pct(report.behind_base)) });
     if (report.weak > 0)
       out.push({
         id: 'weak',
         level: 'warn',
         icon: 'alert',
-        text: `${report.weak === 1 ? '1 heavy piece hangs' : `${report.weak} heavy pieces hang`} on too little. Make the bridges wider or the wall thicker, or let them hold less.`,
+        text: `${t(report.weak === 1 ? '1 heavy piece hangs on too little.' : '{0} heavy pieces hang on too little.', report.weak)} ${t('Make the bridges wider or the wall thicker, or let them hold less.')}`,
       });
     const ties = report.bridges.length - report.braces;
     if (report.bridges.length > 0)
@@ -90,13 +92,13 @@
         level: 'info',
         icon: 'bridge',
         text: [
-          ties > 0 && (ties === 1 ? '1 loose bit is held by a bridge.' : `${ties} loose bits are held by bridges.`),
-          report.braces > 0 && (report.braces === 1 ? '1 more bar shares the weight.' : `${report.braces} more bars share the weight.`),
+          ties > 0 && t(ties === 1 ? '1 loose bit is held by a bridge.' : '{0} loose bits are held by bridges.', ties),
+          report.braces > 0 && t(report.braces === 1 ? '1 more bar shares the weight.' : '{0} more bars share the weight.', report.braces),
         ].filter(Boolean).join(' '),
-        act: { label: showBridges ? 'Hide them' : 'Show them', go: () => (showBridges = !showBridges) },
+        act: { label: showBridges ? t('Hide them') : t('Show them'), go: () => (showBridges = !showBridges) },
       });
-    for (const n of studio.base?.notes ?? []) out.push({ id: n, level: 'info', icon: 'alert', text: n });
-    if (!out.some((c) => c.level === 'warn')) out.unshift({ id: 'good', level: 'good', icon: 'check', text: 'Ready to print: every piece holds together.' });
+    for (const n of studio.base?.notes ?? []) out.push({ id: n, level: 'info', icon: 'alert', text: say(n) });
+    if (!out.some((c) => c.level === 'warn')) out.unshift({ id: 'good', level: 'good', icon: 'check', text: t('Ready to print: every piece holds together.') });
     return out;
   });
 
@@ -137,6 +139,9 @@
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     localStorage.setItem('shadowgrove-theme', dark ? 'dark' : 'light');
     room?.setDark(dark);
+  });
+  $effect(() => {
+    document.documentElement.lang = language.tag;
   });
   const bridgeLines = $derived.by(() => {
     void tick;
@@ -209,7 +214,7 @@
 
 <main>
   <div class="stage">
-    <canvas bind:this={canvas} aria-label="The lamp and its shadow. Drag to look round, scroll to come closer."></canvas>
+    <canvas bind:this={canvas} aria-label={t('The lamp and its shadow. Drag to look round, scroll to come closer.')}></canvas>
     {#if room && ready && tab === 'picture' && view !== 'parts' && on}<Placer {room} {tick} />{/if}
     {#if bridgeLines.length}
       <svg class="bridges" aria-hidden="true" transition:fade={{ duration: ms(160) }}>
@@ -217,24 +222,24 @@
       </svg>
     {/if}
     {#if !ready && !noGraphics}
-      <p class="wait" transition:fade={{ duration: ms(300) }}><img src={icon} width="104" height="104" alt="" />Lighting the lamp…</p>
+      <p class="wait" transition:fade={{ duration: ms(300) }}><img src={icon} width="104" height="104" alt="" />{t('Lighting the lamp…')}</p>
     {/if}
     {#if noGraphics}
-      <p class="wait">Your browser cannot show 3D graphics here. The lamp is still worked out and can be downloaded.</p>
+      <p class="wait">{t('Your browser cannot show 3D graphics here. The lamp is still worked out and can be downloaded.')}</p>
     {/if}
   </div>
 
-  <aside bind:this={panel} aria-label="Settings">
+  <aside bind:this={panel} aria-label={t('Settings')}>
     <header>
       <h1>
         <img class={{ on }} src={icon} width="36" height="36" alt="" />
         Shadowgrove
       </h1>
       <div class="tools">
-        <button class="tool" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!studio.past.length} onclick={studio.undo}><Icon name="undo" /></button>
-        <button class="tool" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!studio.future.length} onclick={studio.redo}><Icon name="redo" /></button>
-        <button class="tool" title="Open a project" aria-label="Open a project" onclick={() => openProject.click()}><Icon name="folder" /></button>
-        <button class="tool" title="Save the project" aria-label="Save the project" onclick={() => studio.saveProject()}><Icon name="save" /></button>
+        <button class="tool" title={t('Undo (Ctrl+Z)')} aria-label={t('Undo')} disabled={!studio.past.length} onclick={studio.undo}><Icon name="undo" /></button>
+        <button class="tool" title={t('Redo (Ctrl+Shift+Z)')} aria-label={t('Redo')} disabled={!studio.future.length} onclick={studio.redo}><Icon name="redo" /></button>
+        <button class="tool" title={t('Open a project')} aria-label={t('Open a project')} onclick={() => openProject.click()}><Icon name="folder" /></button>
+        <button class="tool" title={t('Save the project')} aria-label={t('Save the project')} onclick={() => studio.saveProject()}><Icon name="save" /></button>
         <input
           bind:this={openProject}
           type="file"
@@ -249,13 +254,13 @@
       </div>
     </header>
     <Choice
-      label="Step"
+      label={t('Step')}
       hidden
       value={tab}
       options={[
-        { value: 'picture', label: 'Picture' },
-        { value: 'lamp', label: 'Lamp' },
-        { value: 'print', label: 'Print' },
+        { value: 'picture', label: t('Picture') },
+        { value: 'lamp', label: t('Lamp') },
+        { value: 'print', label: t('Print') },
       ]}
       onpick={pick}
     />
@@ -266,9 +271,9 @@
         </div>
       {/key}
     </div>
-    <ul class="checks" aria-live="polite" aria-label="Checks">
+    <ul class="checks" aria-live="polite" aria-label={t('Checks')}>
       {#if studio.error}
-        <li class="warn" transition:slide={{ duration: ms(200) }}><Icon name="alert" size={18} /><span>{studio.error}</span></li>
+        <li class="warn" transition:slide={{ duration: ms(200) }}><Icon name="alert" size={18} /><span>{t(studio.error)}</span></li>
       {/if}
       {#each checks as c (c.id)}
         <li class={c.level} transition:slide={{ duration: ms(200) }}>
@@ -280,31 +285,32 @@
     <div class={['work', { busy: studio.busy }]}></div>
   </aside>
 
-  <nav aria-label="View">
+  <nav aria-label={t('View')}>
     <Choice
-      label="View"
+      label={t('View')}
       hidden
       value={view}
       options={[
-        { value: 'room', label: 'Room' },
-        { value: 'front', label: studio.spec.mode === 'ceiling' ? 'Below' : 'Front' },
-        { value: 'parts', label: 'Parts' },
+        { value: 'room', label: t('Room') },
+        { value: 'front', label: studio.spec.mode === 'ceiling' ? t('Below') : t('Front') },
+        { value: 'parts', label: t('Parts') },
       ]}
       onpick={show}
     />
   </nav>
 
   <div class="corner">
-    <button class={['tool big lamp', { on }]} aria-pressed={on} title="Switch the lamp on or off" onclick={press}><Icon name="power" size={22} /><span class="sr">Lamp</span></button>
-    <button class="tool big" title={dark ? 'Day' : 'Evening'} aria-label={dark ? 'Change to daylight' : 'Change to evening'} onclick={() => (dark = !dark)}>
+    <button class={['tool big lamp', { on }]} aria-pressed={on} title={t('Switch the lamp on or off')} onclick={press}><Icon name="power" size={22} /><span class="sr">{t('Lamp')}</span></button>
+    <button class="tool big" title={dark ? t('Day') : t('Evening')} aria-label={dark ? t('Change to daylight') : t('Change to evening')} onclick={() => (dark = !dark)}>
       {#key dark}<span in:fly={{ y: ms(10), duration: ms(240) }}><Icon name={dark ? 'sun' : 'moon'} size={22} /></span>{/key}
     </button>
-    <button class="tool big" title="Save this view as a picture" aria-label="Save this view as a picture" disabled={!ready} onclick={async () => studio.savePicture((await room?.snapshot()) ?? null)}><Icon name="camera" size={22} /></button>
+    <button class="tool big" title={t('Save this view as a picture')} aria-label={t('Save this view as a picture')} disabled={!ready} onclick={async () => studio.savePicture((await room?.snapshot()) ?? null)}><Icon name="camera" size={22} /></button>
+    <Language />
   </div>
 
   <div class="foot">
-    <button class="pill main" disabled={!studio.shade || !studio.base} onclick={() => (building = true)}><Icon name="build" />How to build</button>
-    <a class="pill kofi" href="https://ko-fi.com/rec0il" target="_blank" rel="noopener" title="Support Shadowgrove on Ko-fi"><Icon name="cup" /><span>Support on Ko-fi</span></a>
+    <button class="pill main" disabled={!studio.shade || !studio.base} onclick={() => (building = true)}><Icon name="build" />{t('How to build')}</button>
+    <a class="pill kofi" href="https://ko-fi.com/rec0il" target="_blank" rel="noopener" title={t('Support Shadowgrove on Ko-fi')}><Icon name="cup" /><span>{t('Support on Ko-fi')}</span></a>
     {#if LEGAL}<button class="pill" lang="de" onclick={() => (imprint = true)}>Impressum</button>{/if}
   </div>
 
@@ -318,7 +324,7 @@
     <p class="toast" role="status" transition:fly={{ y: ms(16), duration: ms(260) }}>{studio.message}</p>
   {/if}
   {#if dropping}
-    <div class="dropping" transition:fade={{ duration: ms(140) }}><p>Drop your picture</p></div>
+    <div class="dropping" transition:fade={{ duration: ms(140) }}><p>{t('Drop your picture')}</p></div>
   {/if}
 </main>
 
@@ -597,15 +603,20 @@
     nav {
       left: 10px;
       top: 10px;
-      width: 216px;
+      /* Up to the buttons beside it. */
+      width: calc(100vw - 180px);
       translate: none;
+    }
+    /* Three names in any language. */
+    nav :global(label) {
+      font-size: 12px;
     }
     .corner {
       top: 10px;
       right: 10px;
     }
     .big {
-      width: 38px;
+      width: 34px;
     }
     .foot {
       left: 10px;

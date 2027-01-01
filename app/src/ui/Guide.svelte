@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { slide } from 'svelte/transition';
   import { Bench } from '../lib/guide';
+  import { say, t } from '../lib/i18n.svelte';
   import { calm } from '../lib/scene';
   import type { Built } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -21,7 +22,7 @@
   let through = $state(false);
   let rest = 0;
 
-  const steps = $derived([{ id: 'needs', title: 'What you need', text: 'Everything to buy and to print for the lamp as it is set now.' }, ...shade.steps]);
+  const steps = $derived([{ id: 'needs', title: t('What you need'), text: t('Everything to buy and to print for the lamp as it is set now.') }, ...shade.steps.map((s) => ({ id: s.id, title: say(s.title), text: say(s.text) }))]);
   const step = $derived(steps[Math.min(at, steps.length - 1)]);
 
   function play(on: boolean) {
@@ -43,9 +44,9 @@
     bench.playing = playing = on;
   }
 
-  function ontime(t: number) {
-    time = t;
-    if (t < 1) return;
+  function ontime(now: number) {
+    time = now;
+    if (now < 1) return;
     playing = false;
     if (!through) return;
     if (at === steps.length - 1) through = false;
@@ -102,15 +103,15 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dialog} aria-labelledby="guide-title" {onclose} onkeydown={keys}>
   <div class="view">
-    <canvas bind:this={canvas} aria-label="The parts of your lamp being put together. Drag to look round, scroll to come closer."></canvas>
-    {#if noGraphics}<p class="none">Your browser cannot show 3D graphics here. The steps still tell you what to do.</p>{/if}
+    <canvas bind:this={canvas} aria-label={t('The parts of your lamp being put together. Drag to look round, scroll to come closer.')}></canvas>
+    {#if noGraphics}<p class="none">{t('Your browser cannot show 3D graphics here. The steps still tell you what to do.')}</p>{/if}
     {#if !at}<Sheet {base} {shade} />{/if}
-    {#if step.id === 'wire'}<p class="key"><span class="plus"></span>Red: plus <span class="minus"></span>Blue: minus</p>{/if}
+    {#if step.id === 'wire'}<p class="key"><span class="plus"></span>{t('Red: plus')} <span class="minus"></span>{t('Blue: minus')}</p>{/if}
   </div>
   <section>
     <header>
-      <h2 id="guide-title">How to build it</h2>
-      <button class="icon" aria-label="Close" title="Close (Esc)" onclick={() => dialog.close()}><Icon name="close" /></button>
+      <h2 id="guide-title">{t('How to build it')}</h2>
+      <button class="icon" aria-label={t('Close')} title={t('Close (Esc)')} onclick={() => dialog.close()}><Icon name="close" /></button>
     </header>
     <ol>
       {#each steps as s, i (s.id)}
@@ -127,7 +128,7 @@
     </ol>
     <footer>
       <div class={['time', { off: !at }]}>
-        <button class="icon" aria-label={playing ? 'Pause' : time >= 1 ? 'Show this step again' : 'Play this step'} title={playing ? 'Pause' : time >= 1 ? 'Again' : 'Play'} onclick={() => play(!playing)}>
+        <button class="icon" aria-label={playing ? t('Pause') : time >= 1 ? t('Show this step again') : t('Play this step')} title={playing ? t('Pause') : time >= 1 ? t('Again') : t('Play')} onclick={() => play(!playing)}>
           <Icon name={playing ? 'pause' : time >= 1 ? 'again' : 'play'} />
         </button>
         <input
@@ -135,22 +136,22 @@
           min="0"
           max="1"
           step="0.001"
-          aria-label="Progress of this step"
+          aria-label={t('Progress of this step')}
           value={time}
           oninput={(e) => {
             play(false);
             bench?.seek((time = e.currentTarget.valueAsNumber));
           }}
         />
-        <button class={['icon wide', { through }]} aria-pressed={through} onclick={all}>Play all</button>
+        <button class={['icon wide', { through }]} aria-pressed={through} onclick={all}>{t('Play all')}</button>
       </div>
       <div class="move">
-        <button class="button" disabled={at === 0} onclick={() => go(at - 1)}>Back</button>
-        <span class="note">{at ? `${at} of ${steps.length - 1}` : ''}</span>
+        <button class="button" disabled={at === 0} onclick={() => go(at - 1)}>{t('Back')}</button>
+        <span class="note">{at ? t('{0} of {1}', at, steps.length - 1) : ''}</span>
         {#if at < steps.length - 1}
-          <button class="button main" onclick={() => go(at + 1)}>{at ? 'Next step' : 'Start'}</button>
+          <button class="button main" onclick={() => go(at + 1)}>{at ? t('Next step') : t('Start')}</button>
         {:else}
-          <button class="button main" onclick={() => dialog.close()}>Done</button>
+          <button class="button main" onclick={() => dialog.close()}>{t('Done')}</button>
         {/if}
       </div>
     </footer>
