@@ -393,7 +393,7 @@
     <a class="pill small" href="https://ko-fi.com/rec0il" target="_blank" rel="noopener" title={t('Support Shadowgrove on Ko-fi')}><Icon name="cup" /><span>{t('Support on Ko-fi')}</span></a>
     <button class={['pill small', { fresh }]} title={t('What\'s new')} onclick={news}><Icon name="news" /><span>{t('What\'s new')}</span></button>
     <button class="pill small" title={t('Something wrong?')} onclick={() => (open = 'trouble')}><Icon name="ladybug" /><span>{t('Something wrong?')}</span></button>
-    {#if LEGAL}<button class="pill" lang="de" onclick={() => (open = 'imprint')}>Impressum &amp; Datenschutz</button>{/if}
+    <button class="pill legal" title={t('Safety')} onclick={() => (open = 'imprint')}><Icon name="shield" /><span><span class="word">{t('Safety')}{#if LEGAL}{', '}{/if}</span>{#if LEGAL}<span lang="de">Impressum &amp; Datenschutz</span>{/if}</span></button>
   </div>
 
   {#if building && studio.base && studio.shade}
@@ -799,6 +799,24 @@
     }
     .pill.main {
       white-space: nowrap;
+    }
+    /* The shield stands for the word here. */
+    .legal .word {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+    .foot {
+      gap: 4px;
+    }
+    .legal {
+      gap: 3px;
+      padding: 0 5px;
+      font-size: 11px;
+      line-height: 1.3;
+    }
+    .legal :global(svg) {
+      width: 15px;
+      flex: none;
     }
     .update {
       left: 50%;

@@ -224,7 +224,7 @@ async function guide(t, at) {
     await on('.foot .main'); await on('dialog [aria-label=Close]'); if (await t.ask(() => !!document.querySelector('dialog[open]'))) return 'does not close';
   });
   // Name and address are only there where the page is published from.
-  if (await t.ask(() => !!document.querySelector('.foot button[lang=de]'))) await at('the Impressum', async () => { await on('.foot button[lang=de]'); if (!(await t.ask(() => !!document.querySelector('dialog[open]')))) return 'does not open'; await on('dialog[open] .icon'); if (await t.ask(() => !!document.querySelector('dialog[open]'))) return 'does not close'; });
+  if (await t.ask(() => !!document.querySelector('.foot .legal'))) await at('the Impressum', async () => { await on('.foot .legal'); if (!(await t.ask(() => !!document.querySelector('dialog[open]')))) return 'does not open'; await on('dialog[open] .icon'); if (await t.ask(() => !!document.querySelector('dialog[open]'))) return 'does not close'; });
   await at('links', () => t.ask(() => { const bad = [...document.querySelectorAll('a')].filter((a) => !/^(https|mailto):/.test(a.href)); return bad.length ? `${bad.length} lead nowhere` : ''; }));
 }
 
@@ -373,7 +373,7 @@ async function languages(run, size) {
       if (!b || getComputedStyle(e).clipPath !== 'none') continue;
       if (rows.some((r) => r.right > b.right + 1 || r.left < b.left - 1 || r.right > innerWidth + 1)) out.add(`"${n.data.trim()}" runs out of its place`);
       // The button for the Impressum and the privacy notice has room for two.
-      if (e.closest('aside > fieldset, nav, .foot') && e.lang !== 'de' && new Set(rows.map((r) => Math.round(r.top))).size > 1) out.add(`"${n.data.trim()}" takes two lines`);
+      if (e.closest('aside > fieldset, nav, .foot') && !e.closest('.legal') && new Set(rows.map((r) => Math.round(r.top))).size > 1) out.add(`"${n.data.trim()}" takes two lines`);
     }
     const [nav, tools] = ['nav', '.corner'].map((s) => document.querySelector(s).getBoundingClientRect());
     if (nav.right > tools.left) out.add('the views lie under the buttons beside them');
@@ -388,7 +388,7 @@ async function languages(run, size) {
     const bad = [];
     for (const i of [2, 1, 0]) { const p = await t.ask((i) => ui.place(document.querySelectorAll('aside > fieldset input')[i]), i); if (p.why) return p.why; await t.click(p.x, p.y); bad.push(await cut()); await shot(`${lang}-${i}`); }
     await on('.foot .main'); bad.push(await cut()); await shot(`${lang}-guide`); await shut(t);
-    for (const [what, sel] of [['lamps', 'header .tool:nth-of-type(3)'], ['news', '.foot button:nth-of-type(2)'], ['trouble', '.foot button:nth-of-type(3)']]) { await on(sel); await wait(80); bad.push(await cut()); await shot(`${lang}-${what}`); await shut(t); }
+    for (const [what, sel] of [['lamps', 'header .tool:nth-of-type(3)'], ['news', '.foot button:nth-of-type(2)'], ['trouble', '.foot button:nth-of-type(3)'], ['safety', '.foot .legal']]) { await on(sel); await wait(80); bad.push(await cut()); await shot(`${lang}-${what}`); await shut(t); }
     return bad.filter(Boolean).join('; ');
   });
   await t.close(); return names.length;

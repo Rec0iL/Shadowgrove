@@ -22,6 +22,7 @@
         [t('Finer bridges'), t('Bridges are only as wide as they have to be, so more of your picture shows. Heavy pieces get wider ones, and you set the widest: up to 6 mm.')],
         [t('Pictures side by side'), t('Drop several pictures at once and they spread out around the lamp, so you see every one of them.')],
         [t('Fixed on the way'), t('Very wide bridges on heavy pieces no longer stop the lamp from being made. Logos on the cover stay visible from far away.')],
+        [t('Safety'), t('The button for Impressum and privacy now also says how to test a lamp before you hang it up. The build guide has this test as a step.')],
       ],
     },
     {

@@ -518,6 +518,8 @@ fn the_steps_name_every_part_in_an_order_that_can_be_built() {
         let size = |file: &str| parts.iter().find(|p| p.file == file).map(|p| p.size()[0]).unwrap();
         assert!(size(if mode == Mode::Ceiling { "led-seat" } else { "light-cage" }) > size("stem") + 2.0);
         assert!(at("thread") < at("wire") && at("wire") < at("close") && at("close") < at("shade"));
+        // Nothing goes on the wall untested.
+        assert!(at("shade") < at("trial") && at("trial") < at("done") && at("screws").is_none_or(|n| at("trial") < Some(n)));
         assert_eq!((at("magnets").is_some(), at("frame").is_some()), (magnets, magnets));
         assert_eq!((at("sides").is_some(), at("disc").is_some()), (mode != Mode::Ceiling, mode == Mode::Ceiling));
         assert_eq!(at("picture").is_some(), mode != Mode::Ceiling);

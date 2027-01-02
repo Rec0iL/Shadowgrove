@@ -8,10 +8,12 @@ import { say, sayFile, type Texts } from '../src/lib/say.ts';
 
 const src = new URL('../src/', import.meta.url);
 const files = [...['', 'ui/', 'lib/'].flatMap((d) => fs.readdirSync(new URL(d, src)).map((f) => d + f))].filter((f) => /\.(svelte|ts)$/.test(f) && !/i18n|say|worker/.test(f));
-const keys = new Set<string>();
+const keys = new Set<string>(), spelt = new Set<string>();
 for (const f of files) {
   const text = fs.readFileSync(new URL(f, src), 'utf8');
   for (const call of text.matchAll(/\bt\(((?:'(?:[^'\\]|\\.)*'|[^'()])*)/g)) for (const s of call[1].matchAll(/'((?:[^'\\]|\\.)*)'/g)) keys.add(s[1].replace(/\\(.)/g, '$1'));
+  // The page's own copies of what the engine writes too: sentence by sentence.
+  for (const m of text.matchAll(/\bsay\('([^']+)'\)/g)) spelt.add(m[1]);
   for (const e of text.matchAll(/(?:new Error\(|this\.error = )'([^']+)'/g)) if (/ /.test(e[1])) keys.add(e[1]);
 }
 
@@ -59,6 +61,7 @@ if (!isMainThread) {
 }
 const said = await Promise.all(Array.from({ length: SHARES }, (_, i) => new Promise<Awaited<ReturnType<typeof spoken>>>((ok, no) => new Worker(new URL(import.meta.url), { workerData: i }).on('message', ok).on('error', no))));
 const [lines, docs] = (['lines', 'docs'] as const).map((k) => new Set(said.flatMap((s) => [...s[k]])));
+for (const s of spelt) lines.add(s);
 if (process.env.LIST) { const open = new Set<string>(); for (const s of lines) say({}, 'de', s, (m) => open.add(m)); for (const d of docs) sayFile({}, 'de', d, (m) => open.add(m)); console.log(JSON.stringify({ page: [...keys], engine: [...open] })); }
 
 const gaps = (s: string) => [...new Set(s.match(/\{\d\}/g))].sort().join();

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { outlines, sizes } from './live';
 import { CLEAR, FOV, LIGHT as GLOW, PRINT, Walls, calm, clearTube, ease, halo, sharpDepth } from './scene';
+import tiles from './tiles.webp?inline';
 import type { Built, Kit, Part, Spec, Vec3 } from './types';
 
 /** Where something is at a time (0 to 1) in the step, away from its place in the finished lamp. */
@@ -134,6 +135,9 @@ function script(id: string, k: Kit, s: Spec, angle: number): Scene {
       return { on: LID, from: [0.4, -0.9, 0.9], seconds: 3.5, moves: [[['disc'], [0.05, 0, 0, 60], [0.9, 0, 0, 0]]] };
     case 'shade':
       return { on: [...LAMP, ...LID], from: view, seconds: 4, moves: [[LID, [0.05, 0, 0, tall], [0.9, 0, 0, 0]]] };
+    case 'trial':
+      // On tiles, as they cannot burn. A corner lamp's folded back does not lie flat on them.
+      return { on: [...LAMP, ...LID, ...(corner ? [] : ['tiles'])], from: view, seconds: 5, moves: [], dials: { night: [[0.05, 0], [0.3, 1]], glow: [[0.35, 0], [0.55, 1]] } };
     case 'screws':
       // They fly by themselves: see `stunt`.
       return { on: ['ground', 'screws'], from: [0, -0.5, 1], seconds: 9, moves: [] };
@@ -566,6 +570,13 @@ export class Bench {
     spots('magnets', -s.magnet_h);
     spots('frame-magnets', 0);
 
+    const clay = new THREE.TextureLoader().load(tiles, () => (this.dirty = true));
+    clay.colorSpace = THREE.SRGBColorSpace;
+    clay.anisotropy = 8;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6 * s.half, 6 * s.half), new THREE.MeshStandardMaterial({ map: clay, roughness: 0.9 }));
+    floor.position.z = -0.5;
+    this.put('tiles', floor);
+
     this.screws = [-1, 1].map(() => screw());
     this.put('screws', ...this.screws.map((o, i) => {
       const way = i ? 1 : -1;
@@ -747,7 +758,7 @@ export class Bench {
     const now = this.t;
     for (const t of [0, 0.5, 1]) {
       this.pose(t);
-      for (const name of act.on) if (name !== 'ground') for (const o of this.things.get(name) ?? []) all.expandByObject(o);
+      for (const name of act.on) if (name !== 'ground' && name !== 'tiles') for (const o of this.things.get(name) ?? []) all.expandByObject(o);
     }
     if (act.on.includes('ground')) {
       // The screws and room for what they do on their way.

@@ -282,6 +282,7 @@ pub fn steps(s: &Spec, inlay: bool) -> Vec<Step> {
     } else {
         "Push it over the base as far as it goes. A few dots of glue keep it there."
     });
+    add("trial", "Test it for two hours", "This is a must for every lamp. Lay it on a surface that cannot burn, switch it on and stay with it for two hours. If something gets too hot to touch, smells or goes soft, switch it off, disconnect it and find the cause. Do not use it before that is solved.");
     if ceiling {
         add("done", "Switch it on", &format!("Stand it on a table, {:.2} m below the ceiling.", s.ceiling / 1000.0));
     } else {
@@ -337,6 +338,8 @@ pub fn assembly(s: &Spec, parts: &[&Part]) -> String {
     for (i, p) in steps(s, inlay.is_some()).iter().enumerate() {
         let _ = writeln!(t, "{}. **{}.** {}", i + 1, p.title, p.text);
     }
+    // The page's "Safety" says the same, word for word.
+    t.push_str("\n## Safety\n\nShadowgrove is a hobby project. A lamp from it is not a tested or certified product. You build, wire and use it at your own responsibility.\n\n- Use the parts and resistors from the list, and a USB power supply from a maker you trust.\n- Never cover the lamp. Switch it off when you go out or to sleep.\n- It is made for dry rooms, not for the bathroom or outdoors.\n\nPlans, files and texts come without warranty. As far as the law allows, there is no liability for damage from building or using a lamp. Rights that the law gives you in any case stay as they are. If you sell lamps, you are the one who has to follow the product and safety rules of your country.\n");
     if ceiling {
         let _ = write!(t, "\nMade for a ceiling {:.2} m above the table. At another distance the picture is larger or smaller, but still right.\n", s.ceiling / 1000.0);
     }
