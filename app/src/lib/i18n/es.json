@@ -596,5 +596,19 @@
  "The browser does not show its fonts to this page. Choose a font file instead.": "El navegador no muestra sus fuentes a esta página. Elige un archivo de fuente.",
  "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "Escribe algo, elige una de cinco fuentes o usa la tuya, y se convierte en la sombra.",
  "Drop several pictures at once": "Suelta varias imágenes a la vez",
- "They all land on the same lamp, next to each other.": "Todas van a la misma lámpara, una junto a otra."
+ "They all land on the same lamp, next to each other.": "Todas van a la misma lámpara, una junto a otra.",
+ "Finer bridges": "Puentes más finos",
+ "Bridges are only as wide as they have to be, so more of your picture shows. Heavy pieces get wider ones, and you set the widest: up to 6 mm.": "Los puentes solo son tan anchos como hace falta, así se ve más de tu imagen. Las piezas pesadas reciben puentes más anchos y tú fijas el máximo: hasta 6 mm.",
+ "Pictures side by side": "Imágenes una junto a otra",
+ "Drop several pictures at once and they spread out around the lamp, so you see every one of them.": "Suelta varias imágenes a la vez y se reparten alrededor de la lámpara, así las ves todas.",
+ "Fixed on the way": "Arreglado de paso",
+ "Very wide bridges on heavy pieces no longer stop the lamp from being made. Logos on the cover stay visible from far away.": "Los puentes muy anchos en piezas pesadas ya no impiden crear la lámpara. Los logotipos de la tapa se ven también desde lejos.",
+ "Choose how pictures mix": "Elige cómo se mezclan las imágenes",
+ "A picture can add shadow or light to the one behind it, cut out of it, cover it, or show wherever only one of them is dark. Drag the pictures in the list to change their order.": "Una imagen puede añadir sombra o luz a la de detrás, recortarla, taparla o verse donde solo una de las dos es oscura. Arrastra las imágenes en la lista para cambiar su orden.",
+ "Your own fonts": "Tus propias fuentes",
+ "Use a font file or one from your computer. It is saved with the project.": "Usa un archivo de fuente o una de tu ordenador. Se guarda con el proyecto.",
+ "Found a problem?": "¿Has encontrado un problema?",
+ "The ladybug button lets you report it.": "Con el botón de la mariquita puedes avisarnos.",
+ "Smaller things again": "Más detalles",
+ "A name stays in one colour across the picture behind it. Long file names fit the sidebar. A privacy notice says what stays in your browser.": "Un nombre mantiene un solo color sobre la imagen de detrás. Los nombres de archivo largos caben en la barra lateral. Un aviso de privacidad dice qué se queda en tu navegador."
 }

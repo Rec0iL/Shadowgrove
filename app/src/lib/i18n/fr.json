@@ -596,5 +596,19 @@
  "The browser does not show its fonts to this page. Choose a font file instead.": "Le navigateur ne montre pas ses polices à cette page. Choisissez plutôt un fichier de police.",
  "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "Écrivez quelque chose, choisissez l’une des cinq polices ou la vôtre, et cela devient l’ombre.",
  "Drop several pictures at once": "Déposez plusieurs images à la fois",
- "They all land on the same lamp, next to each other.": "Elles arrivent toutes sur la même lampe, côte à côte."
+ "They all land on the same lamp, next to each other.": "Elles arrivent toutes sur la même lampe, côte à côte.",
+ "Finer bridges": "Des ponts plus fins",
+ "Bridges are only as wide as they have to be, so more of your picture shows. Heavy pieces get wider ones, and you set the widest: up to 6 mm.": "Les ponts ne sont plus larges que nécessaire, on voit donc mieux votre image. Les pièces lourdes en reçoivent de plus larges, et vous fixez le maximum : jusqu'à 6 mm.",
+ "Pictures side by side": "Des images côte à côte",
+ "Drop several pictures at once and they spread out around the lamp, so you see every one of them.": "Déposez plusieurs images à la fois : elles se répartissent autour de la lampe et vous les voyez toutes.",
+ "Fixed on the way": "Corrigé au passage",
+ "Very wide bridges on heavy pieces no longer stop the lamp from being made. Logos on the cover stay visible from far away.": "Des ponts très larges sur des pièces lourdes n'empêchent plus de créer la lampe. Les logos du couvercle restent visibles de loin.",
+ "Choose how pictures mix": "Choisissez comment les images se mélangent",
+ "A picture can add shadow or light to the one behind it, cut out of it, cover it, or show wherever only one of them is dark. Drag the pictures in the list to change their order.": "Une image peut ajouter de l'ombre ou de la lumière à celle de derrière, la découper, la couvrir ou apparaître là où une seule des deux est sombre. Faites glisser les images dans la liste pour changer leur ordre.",
+ "Your own fonts": "Vos propres polices",
+ "Use a font file or one from your computer. It is saved with the project.": "Utilisez un fichier de police ou une police de votre ordinateur. Elle est enregistrée avec le projet.",
+ "Found a problem?": "Un problème ?",
+ "The ladybug button lets you report it.": "Le bouton coccinelle permet de le signaler.",
+ "Smaller things again": "Encore des petites choses",
+ "A name stays in one colour across the picture behind it. Long file names fit the sidebar. A privacy notice says what stays in your browser.": "Un nom garde une seule couleur sur l'image derrière lui. Les longs noms de fichiers tiennent dans le panneau. Une note de confidentialité dit ce qui reste dans votre navigateur."
 }

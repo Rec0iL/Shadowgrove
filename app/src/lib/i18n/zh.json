@@ -596,5 +596,19 @@
  "The browser does not show its fonts to this page. Choose a font file instead.": "浏览器不向此页面显示字体。请改为选择字体文件。",
  "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "输入文字，从五种字体中选一种或使用自己的字体，它就会变成影子。",
  "Drop several pictures at once": "一次拖放多张图片",
- "They all land on the same lamp, next to each other.": "它们会并排出现在同一盏灯上。"
+ "They all land on the same lamp, next to each other.": "它们会并排出现在同一盏灯上。",
+ "Finer bridges": "更细的连接条",
+ "Bridges are only as wide as they have to be, so more of your picture shows. Heavy pieces get wider ones, and you set the widest: up to 6 mm.": "连接条只保留所需的宽度，图片因此显示得更完整。较重的部分会得到更宽的连接条，最大宽度由你设定，最多 6 毫米。",
+ "Pictures side by side": "图片并排摆放",
+ "Drop several pictures at once and they spread out around the lamp, so you see every one of them.": "一次拖入多张图片，它们会分布在灯的四周，每一张都能看到。",
+ "Fixed on the way": "顺便修复",
+ "Very wide bridges on heavy pieces no longer stop the lamp from being made. Logos on the cover stay visible from far away.": "较重部分使用很宽的连接条时，也能正常生成灯了。盖子上的标志从远处也能看清。",
+ "Choose how pictures mix": "选择图片的混合方式",
+ "A picture can add shadow or light to the one behind it, cut out of it, cover it, or show wherever only one of them is dark. Drag the pictures in the list to change their order.": "一张图片可以为后面的图片增加阴影或光、将其镂空、将其遮住，或只在两者之一为暗的地方显示。在列表中拖动图片可更改顺序。",
+ "Your own fonts": "使用自己的字体",
+ "Use a font file or one from your computer. It is saved with the project.": "可使用字体文件或电脑上的字体，它会随项目一起保存。",
+ "Found a problem?": "发现问题？",
+ "The ladybug button lets you report it.": "点击瓢虫按钮即可反馈。",
+ "Smaller things again": "更多小改进",
+ "A name stays in one colour across the picture behind it. Long file names fit the sidebar. A privacy notice says what stays in your browser.": "名字在后面的图片上保持同一种颜色。较长的文件名不会撑开侧边栏。隐私说明会告诉你哪些内容保留在浏览器中。"
 }

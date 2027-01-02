@@ -612,5 +612,19 @@
  "The browser does not show its fonts to this page. Choose a font file instead.": "Przeglądarka nie pokazuje tej stronie swoich czcionek. Wybierz zamiast tego plik czcionki.",
  "Type something, pick one of five fonts or use your own, and it becomes the shadow.": "Wpisz coś, wybierz jedną z pięciu czcionek lub użyj własnej, a stanie się to cieniem.",
  "Drop several pictures at once": "Kilka obrazków naraz",
- "They all land on the same lamp, next to each other.": "Przeciągnij je razem: wszystkie trafią obok siebie na tę samą lampę."
+ "They all land on the same lamp, next to each other.": "Przeciągnij je razem: wszystkie trafią obok siebie na tę samą lampę.",
+ "Finer bridges": "Cieńsze mostki",
+ "Bridges are only as wide as they have to be, so more of your picture shows. Heavy pieces get wider ones, and you set the widest: up to 6 mm.": "Mostki są tylko tak szerokie, jak trzeba, więc widać więcej obrazka. Ciężkie części dostają szersze, a największą szerokość ustalasz samodzielnie: do 6 mm.",
+ "Pictures side by side": "Obrazki obok siebie",
+ "Drop several pictures at once and they spread out around the lamp, so you see every one of them.": "Upuść kilka obrazków naraz, a rozłożą się wokół lampy i zobaczysz każdy z nich.",
+ "Fixed on the way": "Naprawione przy okazji",
+ "Very wide bridges on heavy pieces no longer stop the lamp from being made. Logos on the cover stay visible from far away.": "Bardzo szerokie mostki przy ciężkich częściach nie blokują już tworzenia lampy. Logo na pokrywie widać także z daleka.",
+ "Choose how pictures mix": "Wybierz, jak obrazki się łączą",
+ "A picture can add shadow or light to the one behind it, cut out of it, cover it, or show wherever only one of them is dark. Drag the pictures in the list to change their order.": "Obrazek może dodać cień lub światło do tego za nim, wyciąć go, zakryć albo pokazać się tam, gdzie tylko jeden z nich jest ciemny. Przeciągaj obrazki na liście, aby zmienić ich kolejność.",
+ "Your own fonts": "Własne czcionki",
+ "Use a font file or one from your computer. It is saved with the project.": "Użyj pliku czcionki albo czcionki z komputera. Zapisuje się razem z projektem.",
+ "Found a problem?": "Coś nie działa?",
+ "The ladybug button lets you report it.": "Przycisk z biedronką pozwala to zgłosić.",
+ "Smaller things again": "Jeszcze kilka drobiazgów",
+ "A name stays in one colour across the picture behind it. Long file names fit the sidebar. A privacy notice says what stays in your browser.": "Napis zachowuje jeden kolor na obrazku za nim. Długie nazwy plików mieszczą się w panelu bocznym. Informacja o prywatności mówi, co zostaje w przeglądarce."
 }

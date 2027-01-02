@@ -1,6 +1,6 @@
 <script lang="ts" module>
   /** The newest entry; seen once this is what localStorage has. */
-  export const NEWEST = '2027-01-01';
+  export const NEWEST = '2027-01-02';
   const KEY = 'shadowgrove-news';
   export const unseen = () => localStorage.getItem(KEY) !== NEWEST;
   export const seen = () => localStorage.setItem(KEY, NEWEST);
@@ -19,15 +19,27 @@
     {
       day: NEWEST,
       what: [
+        [t('Finer bridges'), t('Bridges are only as wide as they have to be, so more of your picture shows. Heavy pieces get wider ones, and you set the widest: up to 6 mm.')],
+        [t('Pictures side by side'), t('Drop several pictures at once and they spread out around the lamp, so you see every one of them.')],
+        [t('Fixed on the way'), t('Very wide bridges on heavy pieces no longer stop the lamp from being made. Logos on the cover stay visible from far away.')],
+      ],
+    },
+    {
+      day: '2027-01-01',
+      what: [
         [t('Several pictures on one lamp'), t('Add a logo, a name or a second picture. Move, size and turn each one on its own. One of them can sit on the lamp\'s cover.')],
         [t('Drop several pictures at once'), t('They all land on the same lamp, next to each other.')],
+        [t('Choose how pictures mix'), t('A picture can add shadow or light to the one behind it, cut out of it, cover it, or show wherever only one of them is dark. Drag the pictures in the list to change their order.')],
         [t('Names and texts'), t('Type something, pick one of five fonts or use your own, and it becomes the shadow.')],
+        [t('Your own fonts'), t('Use a font file or one from your computer. It is saved with the project.')],
         [t('My lamps'), t('Keep as many lamps as you like in your browser and come back to them later.')],
         [t('Your own wall'), t('Take a photo of your wall and see the shadow on it at its real size.')],
         [t('Deeper colours on the cover'), t('You choose how deep the two-colour picture goes, up to right through. That is good for glow filament. The little cap in the middle can join in.')],
         [t('Three batteries for the star LED'), t('Two were too weak for it. The lamp now has room for three, AAA or AA, and needs one small resistor more.')],
         [t('Shadowgrove as an app'), t('Your browser can install it, and it works without internet. When there is something new, it tells you.')],
+        [t('Found a problem?'), t('The ladybug button lets you report it.')],
         [t('And smaller things'), t('Magnets are off at first now, and a button resets all settings. Paste a picture with Ctrl+V. Changes blend softly. Light and dark can switch together with the surroundings. The sides of the shade can carry numbers. Your project is in the download. A rare hole in round shades is gone.')],
+        [t('Smaller things again'), t('A name stays in one colour across the picture behind it. Long file names fit the sidebar. A privacy notice says what stays in your browser.')],
       ],
     },
     {
