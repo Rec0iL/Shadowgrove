@@ -268,6 +268,8 @@ export const RAYS_GLSL = /* glsl */ `
 /** Where the live shade and the live cover picture have material, as GLSL. */
 export const SHADE = 'solidAt(passes(uLamp, vAt))';
 export const COVER = 'wanted(seen(vAt.xy))';
+/** The cap is round and in the middle, and so much closer to the viewer's eye (base.rs, pictured_cap). */
+export const CAP = 'wanted(uKind == 1 ? vAt.xy * (uViewer / (uViewer - vAt.z)) : vAt.xy)';
 
 /** The same material, drawn only where `solid` is above 0.5. */
 export function pierced(of: THREE.MeshStandardMaterial, solid: string): THREE.MeshStandardMaterial {
@@ -373,6 +375,16 @@ export function lid(s: Spec, z: Sizes): { top: THREE.BufferGeometry; picture: TH
   const flat = plate(s.magnets ? z.half - 0.1 - FRAME - gap : half - 1.2, stem + gap, magnet + BOSS + gap);
   const sheets = Array.from({ length: glued ? SHEETS : 1 }, (_, k) => flat.clone().translate(0, 0, z.base + 0.06 + (k / (SHEETS - 1)) * SUNK));
   return { top, picture: mergeGeometries(sheets)! };
+}
+
+/** A plain skin over the built cap, and one for its picture: its top, and its side as deep as the picture goes. */
+export function capSkins(built: THREE.Box3, depth: number): THREE.BufferGeometry[] {
+  // CAP in base.rs: the picture goes through the cap's top at most.
+  const deep = Math.min(depth, 1.6);
+  return [0.05, 0.1].map((out) => {
+    const r = built.max.x + out;
+    return new THREE.CylinderGeometry(r, r, deep, 96).rotateX(Math.PI / 2).translate(0, 0, built.max.z + out - deep / 2);
+  });
 }
 
 let shown: Ink | undefined;

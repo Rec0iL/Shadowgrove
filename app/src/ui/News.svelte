@@ -1,6 +1,6 @@
 <script lang="ts" module>
   /** Names the newest entry; seen once this is what localStorage has. */
-  export const NEWEST = '2027-01-02 shapes';
+  export const NEWEST = '2027-01-02 cap';
   const KEY = 'shadowgrove-news';
   export const unseen = () => localStorage.getItem(KEY) !== NEWEST;
   export const seen = () => localStorage.setItem(KEY, NEWEST);
@@ -22,6 +22,7 @@
         [t('Every shape everywhere'), t('Square, diamond, round or with more sides: each of them now works on the wall, in a corner and on the ceiling.')],
         [t('Width and height'), t('Set them one by one: a round lamp becomes an oval, a square a rectangle, a diamond slim or flat. The lock keeps the shape regular.')],
         [t('Fixed on the way'), t('A picture that goes through the whole cover of a corner lamp now also has a clean back.')],
+        [t('The cap follows at once'), t('Move your picture and the part on the light holder\'s cap moves with it, just like the one on the cover. So both are easy to line up.')],
       ],
     },
     {

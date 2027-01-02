@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { nearest } from './depth';
-import { COVER, RAYS_GLSL, SHADE, aim, leastOf, ledPoint, lid, optics, outlines, pierced, seen, shell, sizes } from './live';
+import { CAP, COVER, RAYS_GLSL, SHADE, aim, capSkins, leastOf, ledPoint, lid, optics, outlines, pierced, seen, shell, sizes } from './live';
 import type { Built, Ink, Kit, Part, Spec, Vec3 } from './types';
 
 export type View = 'room' | 'front' | 'parts';
@@ -364,6 +364,8 @@ export class Room {
   private sketch: THREE.Mesh;
   /** The cover's top and its picture, likewise. */
   private lid: THREE.Mesh[];
+  /** And the cap's. */
+  private cap: THREE.Mesh[];
   private sketched = '';
   private covered = '';
   /** Sizes the base has to have, and those of the one there is. */
@@ -422,7 +424,8 @@ export class Room {
     this.sketch = new THREE.Mesh(new THREE.BufferGeometry(), pierced(this.materials.shade, SHADE));
     this.sketch.visible = false;
     this.lid = [new THREE.Mesh(new THREE.BufferGeometry(), this.materials.cover), new THREE.Mesh(new THREE.BufferGeometry(), pierced(this.materials.base, COVER))];
-    this.root.add(this.sketch, ...this.lid);
+    this.cap = [new THREE.Mesh(new THREE.BufferGeometry(), this.materials.cover), new THREE.Mesh(new THREE.BufferGeometry(), pierced(this.materials.base, CAP))];
+    this.root.add(this.sketch, ...this.lid, ...this.cap);
     this.watchPointer();
     this.setDark(true);
     this.frame = requestAnimationFrame(this.tick);
@@ -510,6 +513,13 @@ export class Room {
       this.placeButton(built);
       this.glass.geometry.dispose();
       this.glass.geometry = clearTube(built.kit.tube);
+      const cap = new THREE.Box3();
+      for (const { part, mesh } of this.pieces.base) if (part.name.startsWith('Cap')) cap.union(new THREE.Box3().setFromBufferAttribute(mesh.geometry.attributes.position as THREE.BufferAttribute));
+      const skins = cap.isEmpty() ? [] : capSkins(cap, spec.cover_depth);
+      this.cap.forEach((m, i) => {
+        m.geometry.dispose();
+        m.geometry = skins[i] ?? new THREE.BufferGeometry();
+      });
       this.walls.rays.base = 0;
       const z = sizes(spec, least_half);
       this.based = [spec.mode, spec.sides, z.turn, z.tall, z.half, z.led, z.strip, z.disc].join();
@@ -900,6 +910,8 @@ export class Room {
     }
     this.sketch.visible = live && this.spread < 0.05;
     for (const m of this.lid) m.visible = this.sketch.visible && this.based === this.wanted;
+    const capped = s.cap_picture && s.cover_picture === 'inlay' && s.mode !== 'ceiling' && s.placement.layout === 'flat';
+    for (const m of this.cap) m.visible = capped && this.lid[0].visible;
     const all = [...this.pieces.shade, ...this.pieces.base];
     const n = all.length;
     all.forEach((p, i) => {
@@ -910,7 +922,7 @@ export class Room {
         p.mesh.visible = !live && this.spread < 0.05;
         return;
       }
-      if (p.part.name.startsWith('Cover picture') && this.sketch.visible) p.mesh.visible = false;
+      if (/^(Cover|Cap) picture/.test(p.part.name) && this.sketch.visible) p.mesh.visible = false;
       p.mesh.position.set(0, 0, 0).lerp(p.bed.p, t);
       p.mesh.position.z += Math.sin(t * Math.PI) * 90;
       p.mesh.quaternion.identity().slerp(p.bed.q, t);
