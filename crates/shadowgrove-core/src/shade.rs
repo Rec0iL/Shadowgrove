@@ -7,6 +7,7 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use serde::Serialize;
 
+use crate::hold::MOST;
 use crate::mesh::TriMesh;
 use crate::picture::{Picture, Placed};
 use crate::raster::{Field, Ties};
@@ -33,8 +34,9 @@ pub struct Report {
     /// Bars that share the weight of heavy pieces, and pieces still held by too little.
     pub braces: usize,
     pub weak: usize,
-    /// All bars as they run on the shade.
+    /// All bars as they run on the shade, and how wide each is, in mm.
     pub bridges: Vec<[[f64; 3]; 2]>,
+    pub bridge_widths: Vec<f64>,
     /// Shares of the picture's dark area the lamp cannot show.
     pub behind_base: f64,
     pub out_of_reach: f64,
@@ -243,15 +245,36 @@ impl<'a> Shade<'a> {
         }
     }
 
-    /// Width of a bridge on the flat band. Folded round a corner it is pushed askew, and lines that
-    /// run the wrong way get narrower by a third.
-    fn bar(&self) -> f64 {
-        self.s.bridge_width * self.s.wide()
+    /// The narrowest and the widest bridge on the flat band: no narrower than the thinnest line the
+    /// printer is trusted with. Folded round a corner it is pushed askew, and lines that run the
+    /// wrong way get narrower by a third.
+    fn bars(&self) -> [f64; 2] {
+        let s = self.s;
+        // Unweighed, nothing says a narrow bar would do.
+        let least = if s.braces { s.min_width.min(s.bridge_width) } else { s.bridge_width };
+        [least, s.bridge_width].map(|w| w * s.wide())
     }
 
-    /// Loose bits tied. What still hangs loose comes back as its own field.
-    fn settle(&self, f: &mut Field, anchored: impl Fn(usize) -> bool + Copy, side: usize, whole: bool) -> (Ties, Option<Field>) {
-        let ties = f.tie(anchored, CRUMB, self.s.bridges.then_some((self.bar(), side, whole)));
+    /// What `build` makes of bars from the narrowest to the widest, `left` being its loose pieces,
+    /// its weak ones and the bars for those. A piece is only left weak once no bar finds room and
+    /// those it has are as wide as they may be: all of the widest would do no better. They might
+    /// where narrow ones did not tie everything or ran out, and are taken if they do.
+    fn lightest<T>(&self, build: impl Fn([f64; 2]) -> T, left: impl Fn(&T) -> [usize; 3]) -> T {
+        let [least, most] = self.bars();
+        let held = build([least, most]);
+        let [loose, weak, braces] = left(&held);
+        if least < most && (loose > 0 || weak > 0 && braces >= MOST) {
+            let even = build([most, most]);
+            if left(&even)[..2] < [loose, weak][..] {
+                return even;
+            }
+        }
+        held
+    }
+
+    /// Loose bits tied by bars `width` wide. What still hangs loose comes back as its own field.
+    fn settle(&self, f: &mut Field, anchored: impl Fn(usize) -> bool + Copy, side: usize, whole: bool, width: f64) -> (Ties, Option<Field>) {
+        let ties = f.tie(anchored, CRUMB, self.s.bridges.then_some((width, side, whole)));
         if ties.loose == 0 {
             return (ties, None);
         }
@@ -385,36 +408,56 @@ impl<'a> Shade<'a> {
             (0..s.sides).map(|k| (f64::from(k) * self.side(), f64::from(k + 1) * self.side())).collect()
         };
         let whole = s.standing();
-        // Each side is printed in one piece; what it carries is then weighed on the glued shade.
-        let mut sides: Vec<(Field, Ties, Option<Field>)> = Vec::new();
         let mut fields: Vec<Field> = pieces.iter().map(|&(from, to)| self.band(from, to, whole)).collect();
         let side = (fields[0].w - 1) / if whole { s.sides.max(1) as usize } else { 1 };
         self.firm(&mut fields, side);
-        for (k, before) in fields.iter().enumerate() {
-            // A side like an earlier one, or like its mirror image, gets the same bars.
-            let like = fields[..k].iter().zip(&sides).find_map(|(f, done): (_, &(Field, Ties, Option<Field>))| {
-                if f.is_like(before) { Some(done.clone()) } else { f.mirrored().is_like(before).then(|| (done.0.mirrored(), done.1.mirrored(&done.0), done.2.as_ref().map(Field::mirrored))) }
-            });
-            sides.push(like.unwrap_or_else(|| {
-                let (mut f, held) = (before.clone(), self.held(before));
-                let (ties, loose) = self.settle(&mut f, |i| held(i / before.w), side, whole);
-                (f, ties, loose)
-            }));
-        }
-        if s.bridges && s.braces {
-            let mut all = Field::joined(&sides.iter().map(|x| &x.0).collect::<Vec<_>>());
-            let (w, panel, held) = (all.w, sides[0].0.w - 1, self.held(&all));
-            let side = (w - 1) / s.sides.max(1) as usize;
-            let (bars, weak) = all.brace(|i| held(i / w), side, self.bar(), s.thickness, whole, s.load);
-            (report.braces, report.weak) = (bars.len(), weak);
-            for bar in bars {
-                let k = (bar[0][0].min(bar[1][0]).max(0.0) as usize / panel).min(sides.len() - 1);
-                let [a, b] = bar.map(|p| [p[0] - (k * panel) as f64, p[1]]);
-                let (f, ties, _) = &mut sides[k];
-                f.rooted_bar(a, b, self.bar());
-                ties.bars.push([a, b].map(|p| [p[0] * f.dx, p[1] * f.dy]));
+        // Each side is printed in one piece; what it carries is then weighed on the glued shade.
+        type Sides = Vec<(Field, Ties, Option<Field>)>;
+        let build = |[least, most]: [f64; 2]| {
+            let mut sides: Sides = Vec::new();
+            for (k, before) in fields.iter().enumerate() {
+                // A side like an earlier one, or like its mirror image, gets the same bars.
+                let like = fields[..k].iter().zip(&sides).find_map(|(f, done): (_, &(Field, Ties, Option<Field>))| {
+                    if f.is_like(before) { Some(done.clone()) } else { f.mirrored().is_like(before).then(|| (done.0.mirrored(), done.1.mirrored(&done.0), done.2.as_ref().map(Field::mirrored))) }
+                });
+                sides.push(like.unwrap_or_else(|| {
+                    let (mut f, held) = (before.clone(), self.held(before));
+                    let (ties, loose) = self.settle(&mut f, |i| held(i / before.w), side, whole, least);
+                    (f, ties, loose)
+                }));
             }
-        }
+            let mut left = (0, 0);
+            if s.bridges && s.braces {
+                let mut all = Field::joined(&sides.iter().map(|x| &x.0).collect::<Vec<_>>());
+                let (w, panel, held) = (all.w, sides[0].0.w - 1, self.held(&all));
+                let side = (w - 1) / s.sides.max(1) as usize;
+                let on = |k: usize, f: &Field, b: &[[f64; 2]; 2]| b.map(|p| [p[0] / f.dx + (k * panel) as f64, p[1] / f.dy]);
+                let mut bars: Vec<_> = sides.iter().enumerate().flat_map(|(k, (f, ties, _))| ties.bars.iter().zip(&ties.widths).map(move |(b, &width)| (on(k, f, b), width))).collect();
+                left = all.brace(|i| held(i / w), side, &mut bars, [least, most], s.thickness, whole, s.load);
+                let mut bars = bars.into_iter();
+                // Those that were there may have got wider.
+                for (k, (f, ties, _)) in sides.iter_mut().enumerate() {
+                    for (width, (bar, to)) in ties.widths.iter_mut().zip(&mut bars) {
+                        if to > *width {
+                            let [a, b] = bar.map(|p| [p[0] - (k * panel) as f64, p[1]]);
+                            f.rooted_bar(a, b, to);
+                            *width = to;
+                        }
+                    }
+                }
+                for (bar, width) in bars {
+                    let k = (bar[0][0].min(bar[1][0]).max(0.0) as usize / panel).min(sides.len() - 1);
+                    let [a, b] = bar.map(|p| [p[0] - (k * panel) as f64, p[1]]);
+                    let (f, ties, _) = &mut sides[k];
+                    f.rooted_bar(a, b, width);
+                    ties.bars.push([a, b].map(|p| [p[0] * f.dx, p[1] * f.dy]));
+                    ties.widths.push(width);
+                }
+            }
+            (sides, left)
+        };
+        let (sides, left) = self.lightest(build, |(sides, left): &(Sides, (usize, usize))| [sides.iter().map(|x| x.1.loose).sum(), left.1, left.0]);
+        (report.braces, report.weak) = left;
         let mut parts = Vec::new();
         for (k, (&(from, _), (mut f, ties, loose))) in pieces.iter().zip(sides).enumerate() {
             let folds = self.folds();
@@ -424,6 +467,7 @@ impl<'a> Shade<'a> {
             // Bars over the seam end on the other side of it.
             let u = |x: f64| if whole { x.rem_euclid(around) } else { x + from };
             report.bridges.extend(ties.bars.iter().map(|b| b.map(|p| self.bend(&folds, [u(p[0]), p[1], 0.5]))));
+            report.bridge_widths.extend(ties.widths.iter().map(|w| w / s.wide()));
             self.cut_notches(&mut f, from);
             f.close_seam();
             let mut mesh = self.solid(&f, from, whole);
@@ -477,12 +521,20 @@ impl<'a> Shade<'a> {
         let mut f = Field { w, h: w, dx: d, dy: d, v, wraps: false };
         let rim = |i: usize| past[i] > -RIM;
         self.firm(std::slice::from_mut(&mut f), w);
-        let (mut ties, loose) = self.settle(&mut f, rim, w, false);
-        if s.bridges && s.braces {
-            let (bars, weak) = f.brace(rim, w, s.bridge_width, s.thickness, false, s.load);
-            (report.braces, report.weak) = (bars.len(), weak);
-            ties.bars.extend(bars.iter().map(|b| b.map(|p| p.map(|v| v * d))));
-        }
+        let build = |[least, most]: [f64; 2]| {
+            let mut f = f.clone();
+            let (mut ties, loose) = self.settle(&mut f, rim, w, false, least);
+            let mut left = (0, 0);
+            if s.bridges && s.braces {
+                let mut bars: Vec<_> = ties.bars.iter().zip(&ties.widths).map(|(b, &width)| (b.map(|p| p.map(|v| v / d)), width)).collect();
+                left = f.brace(rim, w, &mut bars, [least, most], s.thickness, false, s.load);
+                (ties.bars, ties.widths) = bars.into_iter().map(|(b, width)| (b.map(|p| p.map(|v| v * d)), width)).unzip();
+            }
+            (f, ties, loose, left)
+        };
+        let (mut f, ties, loose, left) = self.lightest(build, |held| [held.1.loose, held.3.1, held.3.0]);
+        (report.braces, report.weak) = left;
+        report.bridge_widths = ties.widths.iter().map(|w| w / s.wide()).collect();
         report.islands = ties.islands;
         report.loose = ties.loose;
         report.crumbs = ties.crumbs;

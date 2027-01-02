@@ -619,6 +619,7 @@ impl Field {
             for [a, b] in sym.thinned(bars, [(w - 1) as f64 / 2.0, (self.h - 1) as f64 / 2.0]) {
                 self.rooted_bar(a, b, width);
                 ties.bars.push([a, b].map(|p| [p[0] * self.dx, p[1] * self.dy]));
+                ties.widths.push(width);
             }
         }
         let mut runs = self.bits().runs(false, self.wraps);
@@ -640,14 +641,15 @@ pub struct Ties {
     pub loose: usize,
     /// Bits too small to print, taken away.
     pub crumbs: usize,
-    /// The bridges, in mm on the field.
+    /// The bridges, in mm on the field, and how wide each is.
     pub bars: Vec<[[f64; 2]; 2]>,
+    pub widths: Vec<f64>,
 }
 
 impl Ties {
     /// As for the mirror image of `f`.
     pub(crate) fn mirrored(&self, f: &Field) -> Ties {
-        Ties { bars: self.bars.iter().map(|b| b.map(|[x, y]| [(f.w - 1) as f64 * f.dx - x, y])).collect(), ..*self }
+        Ties { bars: self.bars.iter().map(|b| b.map(|[x, y]| [(f.w - 1) as f64 * f.dx - x, y])).collect(), widths: self.widths.clone(), ..*self }
     }
 }
 

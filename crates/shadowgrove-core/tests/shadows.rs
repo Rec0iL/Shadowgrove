@@ -433,6 +433,20 @@ fn a_heavy_sign_hangs_on_more_than_one_bar() {
 }
 
 #[test]
+fn a_bridge_is_as_narrow_as_it_may_be_and_as_wide_as_it_must() {
+    let (w, h) = (600, 300);
+    let ink: Vec<u8> = (0..w * h).map(|i| if i / w < 200 { 255 } else { 0 }).collect();
+    let pic = Picture::from_bytes(w, h, &ink).unwrap();
+    let of = |braces: bool| build(&spec(|s| { s.placement.y = 200.0; s.placement.width = 220.0; (s.braces, s.load, s.bridge_width) = (braces, 40.0, 3.0) }), &pic).1;
+    let r = of(true);
+    assert_eq!((r.loose, r.weak, r.bridge_widths.len()), (0, 0, r.bridges.len()));
+    assert!(r.bridge_widths.iter().all(|w| (0.8..3.0).contains(w)), "{:?}", r.bridge_widths);
+    // Unweighed, nothing says a narrow bar would do.
+    let r = of(false);
+    assert!(!r.bridges.is_empty() && r.bridge_widths.iter().all(|&w| w == 3.0), "{:?}", r.bridge_widths);
+}
+
+#[test]
 fn bars_come_where_the_user_asks_for_them() {
     // Seven branches on wide stems round a tall lamp: each holds about 18 times its weight.
     let pic = make(&Pattern { kind: Kind::Leaves, seed: 1, detail: 0.4 });

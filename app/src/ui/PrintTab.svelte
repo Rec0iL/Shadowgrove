@@ -74,7 +74,7 @@
 <section>
   <h3>{t('Bridges and thin lines')}</h3>
   <Toggle label={t('Add bridges')} hint={t('Loose bits are tied to the rest.')} checked={s.bridges} onpick={(v) => set(() => (s.bridges = v))} />
-  <Slider label={t('Width of a bridge')} unit=" mm" step={0.1} min={0.4} max={6} bind:value={s.bridge_width} onchange={change} />
+  <Slider label={t('Widest bridge')} unit=" mm" step={0.1} min={0.4} max={6} bind:value={s.bridge_width} onchange={change} hint={t('A bridge starts as narrow as the thinnest line and only gets wider where a piece needs it.')} />
   {#if s.bridges}
     <div class="group" transition:slide={open}>
       <Toggle label={t('Extra bars for heavy pieces')} hint={t('Pieces that hold on to too little get more bars. Off: only loose bits are tied.')} checked={s.braces} onpick={(v) => set(() => (s.braces = v))} />
@@ -107,9 +107,9 @@
   />
   <Choice
     label={t('Narrowest bar that came out clean, mm')}
-    value={s.bridge_width}
+    value={s.min_width}
     options={[0.4, 0.6, 0.8, 1, 1.4].map((v) => ({ value: v, label: `${v}` }))}
-    onpick={(v) => set(() => (s.bridge_width = v))}
+    onpick={(v) => set(() => ((s.min_width = v), (s.bridge_width = Math.max(s.bridge_width, v))))}
   />
 </section>
 

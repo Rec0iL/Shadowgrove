@@ -7,7 +7,7 @@
 //! that carry a piece together, wherever they are.
 
 use crate::raster::{Bits, Field, Run, find};
-use crate::symmetry::Symmetry;
+use crate::symmetry::{Bar, Symmetry};
 use std::f64::consts::TAU;
 
 /// PLA, g per mm³.
@@ -17,12 +17,19 @@ const FLAT: f64 = 30.0;
 const UPRIGHT: f64 = 15.0;
 /// Longer bars bend themselves, and cross too much light. In mm.
 const LONGEST: f64 = 40.0;
-const MOST: usize = 40;
+pub(crate) const MOST: usize = 40;
 /// Depth of a front in nodes of thin material, and how many times as deep it is in thick.
 const DEEP: f64 = 2.0;
 const THICK: u32 = 8;
 /// Pieces below this (mm²) weigh nothing worth a bar.
 const LIGHT: f64 = 12.0;
+
+/// How wide a bar `width` mm wide must be to bear `short` times as much, in a wall `thick` mm
+/// thick. Bent sideways it gains with the square of its width, until it is wider than the wall is
+/// thick: from there it bends the other way first, and gains only as much as it is wider.
+fn wider(width: f64, thick: f64, short: f64) -> f64 {
+    if width >= thick { width * short } else { (width * short.sqrt()).min(thick).max(width * width * short / thick) }
+}
 
 /// A piece too heavy for its front.
 struct Weak {
@@ -142,8 +149,9 @@ impl Field {
     }
 
     /// Every piece whose front is too weak for `load` times its weight, for walls `thick` mm thick
-    /// that bear `stress`.
-    fn weak(&self, level: &[u32], solid: &Bits, thick: f64, stress: f64, load: f64) -> Vec<Weak> {
+    /// that bear `stress`. And for every bar, how many times too much the weakest such front asks
+    /// of it: 0 where none runs through it.
+    fn weak(&self, level: &[u32], solid: &Bits, thick: f64, stress: f64, load: f64, bars: &[(Bar, f64)]) -> (Vec<Weak>, Vec<f64>) {
         let span = self.span();
         // Runs of nodes of one level, all thin or all thick: what they weigh and how stiff they are
         // follows from their ends alone.
@@ -153,6 +161,7 @@ impl Field {
         // Neighbours of different levels, as (lower level, one, other).
         let mut steps: Vec<[u32; 3]> = Vec::new();
         let mut below = 0..0;
+        let mut rows = vec![0];
         for y in 0..self.h {
             let row = &level[y * self.w..y * self.w + span];
             let start = runs.len();
@@ -202,7 +211,23 @@ impl Field {
                 }
             }
             below = now;
+            rows.push(runs.len());
         }
+        // The runs along the middle of every bar, as (level, run, bar), deepest first.
+        let mut through: Vec<[u32; 3]> = Vec::new();
+        for (k, ([a, b], _)) in bars.iter().enumerate() {
+            let n = ((b[0] - a[0]).hypot(b[1] - a[1]) * 2.0).ceil().max(1.0);
+            for i in 0..=n as u32 {
+                let [x, y] = [0, 1].map(|c| (a[c] + (b[c] - a[c]) * f64::from(i) / n).round() as i64);
+                let x = if self.wraps { x.rem_euclid(span as i64) } else { x } as usize;
+                if x < span && (0..self.h as i64).contains(&y) {
+                    let run = (rows[y as usize]..rows[y as usize + 1]).find(|&r| (runs[r].from..=runs[r].to).contains(&(x as u32)));
+                    through.extend(run.map(|r| [of[r].0, r as u32, k as u32]));
+                }
+            }
+        }
+        through.sort_unstable_by_key(|t| std::cmp::Reverse(t[0]));
+        let (mut next, mut short) = (0, vec![0.0f64; bars.len()]);
 
         // Places as the shade is bent: bars spread round a curve stiffen each other. A flat side is
         // a piece of a wheel so large that it makes no difference. Measured from its first column.
@@ -286,7 +311,8 @@ impl Field {
                 f.x = [f.x[0].min(r.from), f.x[1].max(r.to)];
                 f.y[1] = r.y;
             }
-            for f in &fronts {
+            let mut gives = vec![0.0f64; fronts.len()];
+            for (f, gives) in fronts.iter().zip(&mut gives) {
                 let whole = sum[f.root as usize];
                 let mid = [1, 2, 3].map(|k| f.m[k] / f.m[0]);
                 let arm: [f64; 3] = std::array::from_fn(|k| whole[k + 1] / whole[0] - mid[k]);
@@ -324,7 +350,8 @@ impl Field {
                     let p = place(x as usize, y);
                     [p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]]
                 };
-                let gives = [tilt, tilt + TAU / 4.0].iter().any(|t| {
+                // How many times too much is asked of it.
+                *gives = [tilt, tilt + TAU / 4.0].iter().map(|t| {
                     let e: [f64; 3] = std::array::from_fn(|k| u[k] * t.cos() + v[k] * t.sin());
                     let bears = |end: f64| thick * stiff(e, e) / end * stress;
                     // Certainly no further out than this; only what might be weak is looked at closely.
@@ -332,7 +359,7 @@ impl Field {
                     let bulge = if arc < radius { arc * arc / (8.0 * radius) } else { 2.0 * radius };
                     let ends = f.x.iter().flat_map(|&x| f.y.map(|y| dot(from(x, y), e).abs())).fold(0.0, f64::max);
                     if needs <= bears(ends + bulge + thick / 2.0 + self.dx / 2.0) {
-                        return false;
+                        return 0.0;
                     }
                     let mut end = 0.0f64;
                     for &i in own.iter().filter(|&&i| parent_of(&parent, i) == f.root) {
@@ -343,14 +370,22 @@ impl Field {
                             end = end.max(dot(from(x, r.y), e).abs() + n * thick / 2.0 + (1.0 - n * n).sqrt() * self.dx / 2.0);
                         }
                     }
-                    needs > bears(end)
-                });
-                if gives {
+                    needs / bears(end)
+                }).fold(0.0, f64::max);
+                if *gives > 1.0 {
                     weak.push(Weak { level: l as u32, size: whole[0].round() as usize, at: f.at });
                 }
             }
+            while let Some(&[_, run, bar]) = through.get(next).filter(|t| t[0] as usize == l) {
+                let root = find(&mut parent, run);
+                let k = slot[root as usize] as usize;
+                if fronts.get(k).is_some_and(|f| f.root == root) {
+                    short[bar as usize] = short[bar as usize].max(gives[k]);
+                }
+                next += 1;
+            }
         }
-        weak
+        (weak, short)
     }
 
     /// The piece beyond `level` that `at` belongs to.
@@ -367,35 +402,51 @@ impl Field {
         is
     }
 
-    /// Adds bars until every piece holds `load` times its weight, none of them across the
-    /// edge of a side `side` nodes wide. Returns them in nodes, and how many pieces are still weak
-    /// because no bar would reach.
-    pub fn brace(&mut self, held: impl Fn(usize) -> bool, side: usize, width: f64, thick: f64, upright: bool, load: f64) -> (Vec<[[f64; 2]; 2]>, usize) {
+    /// Adds bars, and widens them, until every piece holds `load` times its weight; no bar across
+    /// the edge of a side `side` nodes wide. `bars`: those there are, in nodes, and their widths in
+    /// mm, from `least` to `most`: new ones come behind. Returns how many came, and how many pieces
+    /// are still weak because no bar would reach.
+    ///
+    /// Narrow bars spread out hold more for the light they take than a wide one, so a piece gets
+    /// another bar before any gets much wider. Up to twice the narrowest a bar is widened straight
+    /// away, which takes less light than one more; beyond that only where no other finds room.
+    pub fn brace(&mut self, held: impl Fn(usize) -> bool, side: usize, bars: &mut Vec<(Bar, f64)>, [least, most]: [f64; 2], thick: f64, upright: bool, load: f64) -> (usize, usize) {
         let stress = if upright { UPRIGHT } else { FLAT };
-        let mut bars = Vec::new();
+        let tied = bars.len();
         // One bar brings the others of its set, so a regular picture is held regularly.
         let sym = Symmetry::of(self, side);
         let held = Bits::new(self.w, self.h, |x, y| held(y * self.w + x));
+        // Where no bar reaches past a weak place, none further along the same neck helps either:
+        // the piece, its size, and the columns and rows it lies in.
+        let mut stuck: Vec<(Vec<bool>, usize, [f64; 4])> = Vec::new();
         loop {
-            let solid = self.thick(2.5 * width);
+            let solid = self.thick(2.5 * most);
             let level = self.levels(&held, &solid);
-            let mut weak = self.weak(&level, &solid, thick, stress, load);
+            let (mut weak, short) = self.weak(&level, &solid, thick, stress, load, bars);
             weak.sort_by_key(|w| (std::cmp::Reverse(w.size), w.at));
-            // Where no bar reaches past a weak place, none further along the same neck helps either.
-            let mut stuck: Vec<(Vec<bool>, usize)> = Vec::new();
+            if self.widen(bars, &short, thick, most.min(2.0 * least)) {
+                continue;
+            }
             let bar = weak.iter().find_map(|w| {
-                if stuck.iter().any(|(all, size)| all[w.at] && w.size * 5 > size * 3) {
+                if stuck.iter().any(|(all, size, _)| all[w.at] && w.size * 5 > size * 3) {
                     return None;
                 }
                 let all = self.piece(&level, w.level, w.at);
-                let bar = self.way(&level, &weak, w, &all, side, width);
+                let bar = self.way(&level, &weak, w, &all, side, least);
                 if bar.is_none() {
-                    stuck.push((all, w.size));
+                    let mut within = [f64::MAX, 0.0, f64::MAX, 0.0];
+                    for (x, y) in (0..all.len()).filter(|&i| all[i]).map(|i| ((i % self.w) as f64, (i / self.w) as f64)) {
+                        within = [within[0].min(x), within[1].max(x), within[2].min(y), within[3].max(y)];
+                    }
+                    stuck.push((all, w.size, within));
                     return None;
                 }
                 bar.map(|(a, b)| (a, b, all))
             });
-            let Some((a, b, all)) = bar.filter(|_| bars.len() < MOST) else {
+            let Some((a, b, all)) = bar.filter(|_| bars.len() - tied < MOST) else {
+                if self.widen(bars, &short, thick, most) {
+                    continue;
+                }
                 // A piece shows up once per step along its neck: count it once.
                 let mut left: Vec<Vec<bool>> = Vec::new();
                 for w in &weak {
@@ -403,10 +454,10 @@ impl Field {
                         left.push(self.piece(&level, w.level, w.at));
                     }
                 }
-                return (bars, left.len());
+                return (bars.len() - tied, left.len());
             };
             let at = |i: usize| [(i % self.w) as f64, (i / self.w) as f64];
-            let mut set = sym.set([at(a), at(b)], width / self.dx * 1.5 + 1.0, upright);
+            let mut set = sym.set([at(a), at(b)], least / self.dx * 1.5 + 1.0, upright);
             // Only from material to material, where the picture is a little less regular.
             let nodes = |p: [f64; 2]| {
                 let (x, y) = (p[0].round() as i64, p[1].round() as i64);
@@ -420,11 +471,33 @@ impl Field {
             if set.iter().all(|b| nodes(b[0]).any(|i| all[i])) {
                 set = sym.thinned(set, [(self.w - 1) as f64 / 2.0, (self.h - 1) as f64 / 2.0]);
             }
+            // A new bar is something to hold on to for what was out of reach of everything: unless
+            // it is a part of that itself.
+            let (far, round) = (LONGEST / self.dx, self.span() as f64);
+            stuck.retain(|(all, _, [x0, x1, y0, y1])| {
+                let near = |p: [f64; 2]| (y0 - far..=y1 + far).contains(&p[1]) && [-round, 0.0, round].iter().any(|r| (x0 - far..=x1 + far).contains(&(p[0] + r)));
+                !set.iter().flatten().any(|&p| near(p) && !nodes(p).any(|i| all[i]))
+            });
             for &[a, b] in &set {
-                self.rooted_bar(a, b, width);
+                self.rooted_bar(a, b, least);
             }
-            bars.extend(set);
+            bars.extend(set.into_iter().map(|b| (b, least)));
         }
+    }
+
+    /// Makes every bar as wide as the weak pieces on it need, `short` being how many times too much
+    /// they ask of it, but none wider than `most` mm. Whether any got wider.
+    fn widen(&mut self, bars: &mut [(Bar, f64)], short: &[f64], thick: f64, most: f64) -> bool {
+        let mut any = false;
+        for (([a, b], width), &short) in bars.iter_mut().zip(short) {
+            // A little more than reckoned, as bars are made of whole nodes.
+            let to = (1.1 * wider(*width, thick, short)).min(most);
+            if short > 1.0 && to > *width {
+                (*width, any) = (to, true);
+                self.rooted_bar(*a, *b, to);
+            }
+        }
+        any
     }
 
     /// The best bar for a weak piece, `all` its nodes, from it to what is held without it: short,
@@ -470,8 +543,7 @@ mod tests {
     }
     fn brace(f: &mut Field) -> (usize, usize) {
         let w = f.w;
-        let (bars, weak) = f.brace(|i| i / w <= 16, w, 1.0, 2.0, false, 40.0);
-        (bars.len(), weak)
+        f.brace(|i| i / w <= 16, w, &mut Vec::new(), [1.0, 1.0], 2.0, false, 40.0)
     }
 
     #[test]
@@ -486,7 +558,38 @@ mod tests {
         // The widest bar the app offers is wider than bars are usually set apart.
         let mut f = hung(28.0);
         let w = f.w;
-        f.brace(|i| i / w <= 16, w, 6.0, 2.0, false, 40.0);
+        f.brace(|i| i / w <= 16, w, &mut Vec::new(), [6.0, 6.0], 2.0, false, 40.0);
+    }
+
+    #[test]
+    fn bars_are_no_wider_than_they_have_to_be() {
+        let hung = || field(|x, y| y <= 5.0 || (x - 30.0).abs() < 0.5 && y < 12.0 || (x - 30.0).abs() < 28.0 && y > 10.0 && y < 38.0);
+        let dark = |range: [f64; 2]| {
+            let (mut f, mut bars) = (hung(), Vec::new());
+            let w = f.w;
+            let (_, weak) = f.brace(|i| i / w <= 16, w, &mut bars, range, 2.0, false, 40.0);
+            assert!(weak == 0 && bars.iter().all(|b| (range[0]..=range[1]).contains(&b.1)), "{weak} weak, {bars:?}");
+            bars.iter().map(|([a, b], width)| (a[0] - b[0]).hypot(a[1] - b[1]) * width).sum::<f64>()
+        };
+        let (narrow, wide) = (dark([0.8, 3.0]), dark([3.0, 3.0]));
+        assert!(narrow < 0.6 * wide, "{narrow} {wide}");
+    }
+
+    #[test]
+    fn a_bar_gets_as_wide_as_its_piece_needs() {
+        // A plate on a long bar, out of reach of anything else.
+        let (w, h) = (241, 141);
+        let v = (0..w * h).map(|i: usize| if i / w <= 10 || i / w > 100 && (i % w).abs_diff(120) < 50 { 1.0 } else { 0.0 }).collect();
+        let plate = Field { w, h, dx: 0.5, dy: 0.5, v, wraps: false };
+        let of = |most: f64| {
+            let (mut f, mut bars) = (plate.clone(), vec![([[120.0, 10.0], [120.0, 101.0]], 0.8)]);
+            f.rooted_bar(bars[0].0[0], bars[0].0[1], 0.8);
+            let left = f.brace(|i| i / w <= 8, w, &mut bars, [0.8, most], 2.0, false, 40.0);
+            (left, bars[0].1)
+        };
+        assert_eq!(of(0.8), ((0, 1), 0.8));
+        let (left, width) = of(5.0);
+        assert!(left.1 == 0 && width > 0.8 && width < 5.0, "{left:?} {width}");
     }
 
     #[test]
@@ -513,8 +616,7 @@ mod tests {
         let ink = |x: f64, y: f64| y <= 5.0 || (x - 60.0).abs() < 0.6 || y > 70.0 && (x - 60.0).abs() < 55.0;
         let v = (0..w * h).map(|i| if ink((i % w) as f64 * 0.5, (i / w) as f64 * 0.5) { 1.0 } else { 0.0 }).collect();
         let mut f = Field { w, h, dx: 0.5, dy: 0.5, v, wraps: false };
-        let (bars, weak) = f.brace(|i| i / w <= 8, w, 1.0, 2.0, false, 40.0);
-        assert_eq!((bars.len(), weak), (0, 1));
+        assert_eq!(f.brace(|i| i / w <= 8, w, &mut Vec::new(), [1.0, 1.0], 2.0, false, 40.0), (0, 1));
     }
 
     #[test]
@@ -529,8 +631,8 @@ mod tests {
         let ink = |x: f64, y: f64| y <= 5.0 || y < 22.0 && [100.0, 180.0, 260.0].iter().any(|b| (x - b).abs() < 0.6) || (x - 180.0).abs() < 90.0 && y > 20.0 && y < 65.0;
         let v = (0..w * h).map(|i| if ink((i % w) as f64 * 0.5, (i / w) as f64 * 0.5) { 1.0 } else { 0.0 }).collect();
         let mut f = Field { w, h, dx: 0.5, dy: 0.5, v, wraps: true };
-        let (bars, weak) = f.brace(|i| i / w <= 8, w, 1.0, 2.0, true, 40.0);
-        assert!(bars.len() <= 6 && weak == 0, "{} bars, {weak} weak", bars.len());
+        let (bars, weak) = f.brace(|i| i / w <= 8, w, &mut Vec::new(), [1.0, 1.0], 2.0, true, 40.0);
+        assert!(bars <= 6 && weak == 0, "{bars} bars, {weak} weak");
     }
 
     #[test]

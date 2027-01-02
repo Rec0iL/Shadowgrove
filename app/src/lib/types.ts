@@ -126,6 +126,8 @@ export interface Report {
   loose: number;
   crumbs: number;
   bridges: [Vec3, Vec3][];
+  /** How wide each of them is, in mm. */
+  bridge_widths: number[];
   /** Of the bridges: those that only share the weight. */
   braces: number;
   /** Pieces still held by too little. */
