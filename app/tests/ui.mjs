@@ -135,9 +135,11 @@ async function sidebar(run, { mode, ...size }) {
         if (now?.value === was.value) return 'does not move';
         const box = await t.ask((k) => ui.place(ui.find(k).closest('.slider').querySelector('[type=text]')), key);
         if (box.why) return `its number ${box.why}`;
+        // The engine may still be at work on the change before and move the largest while this is typed.
+        const { max } = await t.ask((k) => ui.state(k), key);
         await t.click(box.x, box.y); await t.type('99999');
         const top = await t.ask((k) => ui.state(k), key);
-        if (Math.abs(top.value - top.max) > 0.11) return `takes ${top.value} for a number over its largest, ${top.max}`;
+        if (Math.min(Math.abs(top.value - top.max), Math.abs(top.value - max)) > 0.11) return `takes ${top.value} for a number over its largest, ${top.max}`;
         await t.click(box.x, box.y); await t.type(was.value);
       }
       if (was.type === 'number') { await t.ask((k) => ui.find(k).select(), key); await t.type('1'); if (+(await t.ask((k) => ui.state(k), key)).value < was.min) return 'goes below its smallest'; await t.ask((k) => ui.find(k).select(), key); await t.type(was.value); }
