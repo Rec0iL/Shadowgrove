@@ -18,8 +18,8 @@ Nothing to install, no account. Your pictures stay on your computer.
 - **Your picture or a drawn one:** SVG, PNG or JPG, or one of eight patterns that come out different every time.
 - **Place it on the wall:** drag, size and turn the shadow right in the 3D view.
 - **Several pictures, names and texts:** put them together on one lamp, in five fonts or your own. Each one moves, sizes and turns on its own, and five blend modes say how they join.
-- **Any shape:** square, round, or with 3, 5, 6 or 8 sides. Flat sides print without supports and are glued together.
-- **Wall, corner or ceiling:** a diamond folded into a corner throws the picture over both walls, and a table lamp shines it up to the ceiling.
+- **Any shape:** square, diamond, round, or with 3, 5, 6 or 8 sides, and each of them as wide and as tall as you like. Flat sides print without supports and are glued together.
+- **Wall, corner or ceiling:** a lamp folded into a corner throws the picture over both walls, and a table lamp shines it up to the ceiling.
 - **Hidden picture:** folds the shade into facets, so that only the shadow shows the picture.
 - **Only the picture glows:** let the shade close above the light, or fill everything round the picture with shadow.
 - **The part behind the lamp:** printed into the cover in a second colour, as deep as you like, or as pieces to glue into pockets.

@@ -1,6 +1,6 @@
 import { engine } from './engine';
 import { sayFile, t } from './i18n.svelte';
-import { outlines, sizes } from './live';
+import { leastOf, outlines, sizes } from './live';
 import { compose, familyOf, inkFrom, inkFromText, shrunk, spread } from './picture';
 import { MOST_PICTURES, readProject, type Layer, type Project } from './project';
 import { store, type Kept } from './store';
@@ -36,8 +36,7 @@ type Shown = Layer & { ink: Ink | null };
 /** Whatever lies lowest says what happens around the pictures: it takes that over from the one before. */
 const lowest = (l: Shown, was: Shown): Shown => ({ ...l, placement: { ...plain(l.placement), surround: was.placement.surround } });
 
-/** What each kind of lamp starts with. */
-const START: Record<Mode, (s: Spec) => void> = {
+const PLACES: Record<Mode, (s: Spec) => void> = {
   wall: (s) => {
     s.led_height = 100;
     s.placement = { ...s.placement, x: 0, y: 0, width: 640, ring_height: 230 };
@@ -50,6 +49,13 @@ const START: Record<Mode, (s: Spec) => void> = {
     s.led_height = 50;
     s.placement = { ...s.placement, x: 0, y: 0, width: 2300, ring_height: 900 };
   },
+};
+
+/** What each kind of lamp starts with. A lamp with four sides stands on a corner in a corner, and flat elsewhere. */
+const start = (mode: Mode, s: Spec) => {
+  s.mode = mode;
+  s.pointed = mode === 'corner' && s.sides === 4;
+  PLACES[mode](s);
 };
 
 const isProject = (f: File) => /\.json$/i.test(f.name);
@@ -128,9 +134,9 @@ class Studio {
     if (!this.others.length) return [spec, this.ink];
     const layers = this.layers.map((l) => ({ ink: l.ink!, placement: plain(l.placement) }));
     const ground = { ...spec, placement: layers[0].placement };
-    const z = sizes(ground, this.base?.least_half ?? 48);
+    const z = sizes(ground, leastOf(this.base, ground));
     const reach = Math.max(...outlines(ground, z).reach.map(([x, y]) => Math.hypot(x, y)));
-    const g = { inner: z.ground, middle: z.half / Math.cos(z.angle), ceiling: spec.mode === 'ceiling', reach };
+    const g = { inner: z.ground, middle: z.far, ceiling: spec.mode === 'ceiling', reach };
     const as = JSON.stringify([layers.map((l) => l.placement), g]);
     const c = this.composed;
     if (!c.is || c.as !== as || c.most !== most || c.inks.length !== layers.length || c.inks.some((k, i) => k !== layers[i].ink))
@@ -166,7 +172,7 @@ class Studio {
       const ink = await this.inkOf(source);
       if (!this.ink) return false;
       const spec = plain(this.spec);
-      const z = sizes(spec, this.base?.least_half ?? 48);
+      const z = sizes(spec, leastOf(this.base, spec));
       // Above the lamp, where it can be seen and reached, or on the next side of it that is free.
       const width = Math.round(Math.min(z.ground * 2.2, (z.ground * 1.4 * ink.w) / ink.h));
       const height = (width * ink.h) / ink.w;
@@ -325,10 +331,9 @@ class Studio {
 
   setMode(mode: Mode) {
     if (mode === this.spec.mode) return;
-    const size = () => sizes(plain(this.spec), this.base?.least_half ?? 48).ground;
+    const size = () => sizes(plain(this.spec), leastOf(this.base, this.spec)).ground;
     const [was, before] = [plain(this.spec.placement), size()];
-    this.spec.mode = mode;
-    START[mode](this.spec);
+    start(mode, this.spec);
     if (this.others.length) {
       // Several pictures grow or shrink together, so that they stay as they are to each other.
       const k = size() / before;
@@ -349,7 +354,7 @@ class Studio {
     for (const file of all) if (await this.open(file, more)) [more, come] = [true, come + 1];
     // Nothing else is on the lamp: otherwise what is there keeps its place and each new one finds its own.
     if (come < 2 || this.layers.length !== come) return;
-    const z = sizes(plain(this.spec), this.base?.least_half ?? 48);
+    const z = sizes(plain(this.spec), leastOf(this.base, this.spec));
     const spots = spread(this.layers.map((l) => l.ink!), z.ground * 1.15, Math.max(this.layers[0].placement.width * 0.65, z.ground * 2.5));
     this.lay(this.layers.map((l, i) => ({ ...l, placement: { ...plain(l.placement), rotation: 0, ...spots[i] } })), this.below);
     this.changed();
@@ -379,8 +384,8 @@ class Studio {
   /** Back to the usual settings. What the lamp is for, its pictures and the printer stay. */
   reset() {
     const { mode, placement, bed } = plain(this.spec);
-    const spec = { ...structuredClone(DEFAULTS), mode };
-    START[mode](spec);
+    const spec = structuredClone(DEFAULTS);
+    start(mode, spec);
     this.spec = { ...spec, placement, bed };
     this.changed();
     this.say(t('Everything is as at the start. Undo brings your settings back.'));

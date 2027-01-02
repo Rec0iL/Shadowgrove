@@ -1,6 +1,6 @@
 <script lang="ts" module>
-  /** The newest entry; seen once this is what localStorage has. */
-  export const NEWEST = '2027-01-02';
+  /** Names the newest entry; seen once this is what localStorage has. */
+  export const NEWEST = '2027-01-02 shapes';
   const KEY = 'shadowgrove-news';
   export const unseen = () => localStorage.getItem(KEY) !== NEWEST;
   export const seen = () => localStorage.setItem(KEY, NEWEST);
@@ -17,7 +17,15 @@
   // In the words of somebody who uses it, not of somebody who builds it.
   const ALL = $derived([
     {
-      day: NEWEST,
+      day: '2027-01-02',
+      what: [
+        [t('Every shape everywhere'), t('Square, diamond, round or with more sides: each of them now works on the wall, in a corner and on the ceiling.')],
+        [t('Width and height'), t('Set them one by one: a round lamp becomes an oval, a square a rectangle, a diamond slim or flat. The lock keeps the shape regular.')],
+        [t('Fixed on the way'), t('A picture that goes through the whole cover of a corner lamp now also has a clean back.')],
+      ],
+    },
+    {
+      day: '2027-01-02',
       what: [
         [t('Finer bridges'), t('Bridges are only as wide as they have to be, so more of your picture shows. Heavy pieces get wider ones, and you set the widest: up to 6 mm.')],
         [t('Pictures side by side'), t('Drop several pictures at once and they spread out around the lamp, so you see every one of them.')],

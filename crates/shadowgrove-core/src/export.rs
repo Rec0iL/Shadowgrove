@@ -265,11 +265,15 @@ pub fn steps(s: &Spec, inlay: bool) -> Vec<Step> {
         add("picture", "Glue the picture onto the cover", "Each piece has its own shallow pocket. Smooth side up.");
     }
     if s.glued() {
-        let numbers = if s.side_numbers { " Each has its number inside, near the lower edge." } else { "" };
-        let sides = if s.cornered() {
-            "At their slanted edges: side 1 is the lower right one, the next ones follow counter-clockwise as seen from the front. Put them together on the base, there they get the right angle."
-        } else { "At their slanted edges: side 1 below, the next ones counter-clockwise as seen from the front. A rubber band holds them while they dry." };
-        add("sides", "Glue the sides together", &format!("{sides}{numbers}"));
+        let numbers = if s.side_numbers && !s.round() { " Each has its number inside, near the lower edge." } else { "" };
+        let sides = match (s.cornered(), s.pointed) {
+            (true, _) if s.round() => "Along the fold, where their edges are slanted. Put them together on the base, there they get the right angle.",
+            (true, true) => "At their slanted edges: side 1 is the lower right one, the next ones follow counter-clockwise as seen from the front. Put them together on the base, there they get the right angle.",
+            (true, false) => "At their slanted edges: side 1 below, the next ones counter-clockwise as seen from the front. Put them together on the base, there they get the right angle.",
+            (false, true) => "At their slanted edges: side 1 is the lower right one, the next ones follow counter-clockwise as seen from the front. A rubber band holds them while they dry.",
+            (false, false) => "At their slanted edges: side 1 below, the next ones counter-clockwise as seen from the front. A rubber band holds them while they dry.",
+        };
+        add("sides", if s.round() { "Glue the halves of the shade together" } else { "Glue the sides together" }, &format!("{sides}{numbers}"));
     }
     if s.magnets {
         add("frame", "Glue the frame into the shade", "Magnets towards the base: put the frame on the base, slide the shade over it, then lift both off together.");
@@ -309,7 +313,9 @@ pub fn assembly(s: &Spec, parts: &[&Part]) -> String {
         let _ = writeln!(t, "| {} | {:.1} x {:.1} x {:.1} |", p.name, b[0], b[1], b[2]);
     }
     t.push_str("\nBlack or another opaque filament for the shade. ");
-    t.push_str(if s.standing() && !ceiling {
+    t.push_str(if s.cornered() && s.round() {
+        "A round shade comes in two halves. Print them with adaptive layer height. Supports help with complex pictures.\n"
+    } else if s.standing() && !ceiling {
         "The shade stands upright and needs supports in its openings.\n"
     } else {
         "No supports needed for the shade.\n"

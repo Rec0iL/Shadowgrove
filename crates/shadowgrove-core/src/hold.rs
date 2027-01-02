@@ -403,18 +403,20 @@ impl Field {
     }
 
     /// Adds bars, and widens them, until every piece holds `load` times its weight; no bar across
-    /// the edge of a side `side` nodes wide. `bars`: those there are, in nodes, and their widths in
+    /// an edge between two sides: `edges` is where they begin and end, in nodes. `bars`: those there are, in nodes, and their widths in
     /// mm, from `least` to `most`: new ones come behind. Returns how many came, and how many pieces
     /// are still weak because no bar would reach.
+    ///
+    /// `upright`: printed standing; `folds`: bars may run along an edge between two sides.
     ///
     /// Narrow bars spread out hold more for the light they take than a wide one, so a piece gets
     /// another bar before any gets much wider. Up to twice the narrowest a bar is widened straight
     /// away, which takes less light than one more; beyond that only where no other finds room.
-    pub fn brace(&mut self, held: impl Fn(usize) -> bool, side: usize, bars: &mut Vec<(Bar, f64)>, [least, most]: [f64; 2], thick: f64, upright: bool, load: f64) -> (usize, usize) {
+    pub fn brace(&mut self, held: impl Fn(usize) -> bool, edges: &[usize], bars: &mut Vec<(Bar, f64)>, [least, most]: [f64; 2], thick: f64, [upright, folds]: [bool; 2], load: f64) -> (usize, usize) {
         let stress = if upright { UPRIGHT } else { FLAT };
         let tied = bars.len();
         // One bar brings the others of its set, so a regular picture is held regularly.
-        let sym = Symmetry::of(self, side);
+        let sym = Symmetry::of(self, edges);
         let held = Bits::new(self.w, self.h, |x, y| held(y * self.w + x));
         // Where no bar reaches past a weak place, none further along the same neck helps either:
         // the piece, its size, and the columns and rows it lies in.
@@ -432,7 +434,7 @@ impl Field {
                     return None;
                 }
                 let all = self.piece(&level, w.level, w.at);
-                let bar = self.way(&level, &weak, w, &all, side, least);
+                let bar = self.way(&level, &weak, w, &all, edges, least);
                 if bar.is_none() {
                     let mut within = [f64::MAX, 0.0, f64::MAX, 0.0];
                     for (x, y) in (0..all.len()).filter(|&i| all[i]).map(|i| ((i % self.w) as f64, (i / self.w) as f64)) {
@@ -457,7 +459,7 @@ impl Field {
                 return (bars.len() - tied, left.len());
             };
             let at = |i: usize| [(i % self.w) as f64, (i / self.w) as f64];
-            let mut set = sym.set([at(a), at(b)], least / self.dx * 1.5 + 1.0, upright);
+            let mut set = sym.set([at(a), at(b)], least / self.dx * 1.5 + 1.0, folds);
             // Only from material to material, where the picture is a little less regular.
             let nodes = |p: [f64; 2]| {
                 let (x, y) = (p[0].round() as i64, p[1].round() as i64);
@@ -502,7 +504,7 @@ impl Field {
 
     /// The best bar for a weak piece, `all` its nodes, from it to what is held without it: short,
     /// and away from what holds it now.
-    fn way(&self, level: &[u32], weak: &[Weak], w: &Weak, all: &[bool], side: usize, width: f64) -> Option<(usize, usize)> {
+    fn way(&self, level: &[u32], weak: &[Weak], w: &Weak, all: &[bool], edges: &[usize], width: f64) -> Option<(usize, usize)> {
         // What hangs on a long neck is held by its body, not by its neck.
         let body = weak.iter().filter(|b| b.size * 5 > w.size * 3 && all[b.at]).max_by_key(|b| b.level)?;
         let heart = self.piece(level, body.level, body.at);
@@ -510,7 +512,7 @@ impl Field {
         let (clear, _) = self.nearest(|i| all[i] && !heart(i));
         let one_side = |a: usize, b: usize| {
             let (a, b) = (a % self.w, b % self.w);
-            a.max(b) <= (a.min(b) / side + 1) * side
+            edges.iter().skip(1).find(|&&e| e > a.min(b)).is_none_or(|&e| a.max(b) <= e)
         };
         let mut apart = (0.35 * (w.size as f64).sqrt() * self.dx).min(15.0).max(3.0 * width);
         while apart >= 2.0 * width {
@@ -543,7 +545,7 @@ mod tests {
     }
     fn brace(f: &mut Field) -> (usize, usize) {
         let w = f.w;
-        f.brace(|i| i / w <= 16, w, &mut Vec::new(), [1.0, 1.0], 2.0, false, 40.0)
+        f.brace(|i| i / w <= 16, &[0, w], &mut Vec::new(), [1.0, 1.0], 2.0, [false; 2], 40.0)
     }
 
     #[test]
@@ -558,7 +560,7 @@ mod tests {
         // The widest bar the app offers is wider than bars are usually set apart.
         let mut f = hung(28.0);
         let w = f.w;
-        f.brace(|i| i / w <= 16, w, &mut Vec::new(), [6.0, 6.0], 2.0, false, 40.0);
+        f.brace(|i| i / w <= 16, &[0, w], &mut Vec::new(), [6.0, 6.0], 2.0, [false; 2], 40.0);
     }
 
     #[test]
@@ -567,7 +569,7 @@ mod tests {
         let dark = |range: [f64; 2]| {
             let (mut f, mut bars) = (hung(), Vec::new());
             let w = f.w;
-            let (_, weak) = f.brace(|i| i / w <= 16, w, &mut bars, range, 2.0, false, 40.0);
+            let (_, weak) = f.brace(|i| i / w <= 16, &[0, w], &mut bars, range, 2.0, [false; 2], 40.0);
             assert!(weak == 0 && bars.iter().all(|b| (range[0]..=range[1]).contains(&b.1)), "{weak} weak, {bars:?}");
             bars.iter().map(|([a, b], width)| (a[0] - b[0]).hypot(a[1] - b[1]) * width).sum::<f64>()
         };
@@ -584,7 +586,7 @@ mod tests {
         let of = |most: f64| {
             let (mut f, mut bars) = (plate.clone(), vec![([[120.0, 10.0], [120.0, 101.0]], 0.8)]);
             f.rooted_bar(bars[0].0[0], bars[0].0[1], 0.8);
-            let left = f.brace(|i| i / w <= 8, w, &mut bars, [0.8, most], 2.0, false, 40.0);
+            let left = f.brace(|i| i / w <= 8, &[0, w], &mut bars, [0.8, most], 2.0, [false; 2], 40.0);
             (left, bars[0].1)
         };
         assert_eq!(of(0.8), ((0, 1), 0.8));
@@ -616,7 +618,7 @@ mod tests {
         let ink = |x: f64, y: f64| y <= 5.0 || (x - 60.0).abs() < 0.6 || y > 70.0 && (x - 60.0).abs() < 55.0;
         let v = (0..w * h).map(|i| if ink((i % w) as f64 * 0.5, (i / w) as f64 * 0.5) { 1.0 } else { 0.0 }).collect();
         let mut f = Field { w, h, dx: 0.5, dy: 0.5, v, wraps: false };
-        assert_eq!(f.brace(|i| i / w <= 8, w, &mut Vec::new(), [1.0, 1.0], 2.0, false, 40.0), (0, 1));
+        assert_eq!(f.brace(|i| i / w <= 8, &[0, w], &mut Vec::new(), [1.0, 1.0], 2.0, [false; 2], 40.0), (0, 1));
     }
 
     #[test]
@@ -631,7 +633,7 @@ mod tests {
         let ink = |x: f64, y: f64| y <= 5.0 || y < 22.0 && [100.0, 180.0, 260.0].iter().any(|b| (x - b).abs() < 0.6) || (x - 180.0).abs() < 90.0 && y > 20.0 && y < 65.0;
         let v = (0..w * h).map(|i| if ink((i % w) as f64 * 0.5, (i / w) as f64 * 0.5) { 1.0 } else { 0.0 }).collect();
         let mut f = Field { w, h, dx: 0.5, dy: 0.5, v, wraps: true };
-        let (bars, weak) = f.brace(|i| i / w <= 8, w, &mut Vec::new(), [1.0, 1.0], 2.0, true, 40.0);
+        let (bars, weak) = f.brace(|i| i / w <= 8, &[0, w], &mut Vec::new(), [1.0, 1.0], 2.0, [true; 2], 40.0);
         assert!(bars <= 6 && weak == 0, "{bars} bars, {weak} weak");
     }
 

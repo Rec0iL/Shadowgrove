@@ -1,7 +1,7 @@
 //! What stays the same for every picture: the base with switch and power, the light on its stem,
 //! the frame that lets shades be swapped, and a small test print.
 
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::f64::consts::{FRAC_PI_2, PI};
 
 use manifold_rust::linalg::{Vec2, Vec3};
 use manifold_rust::manifold::Manifold as Solid;
@@ -18,7 +18,7 @@ use crate::{Group, Part, corner};
 
 const SEG: i32 = 48;
 pub(crate) const BAY_WALL: f64 = 1.6;
-const BAY_FROM: f64 = 9.0;
+pub(crate) const BAY_FROM: f64 = 9.0;
 pub(crate) const STEM: f64 = 5.0;
 const STEM_BORE: f64 = 3.2;
 /// Free height between the stem and the light.
@@ -38,6 +38,9 @@ const GRIP: f64 = 5.0;
 pub const SUNK: f64 = 0.6;
 /// Thickness of the cap's face.
 const CAP: f64 = 1.6;
+/// A picture through a whole part is cut this much deeper: ending on the same slanted plane would
+/// leave shreds where the two are rounded differently. Less than any layer.
+const THROUGH: f64 = 0.02;
 
 impl Spec {
     /// Space for a bought battery holder, pushed in from behind: along x, along y, deep.
@@ -51,29 +54,6 @@ impl Spec {
 
     pub(crate) fn bay_top(&self) -> f64 {
         self.bay()[2] + BAY_WALL
-    }
-
-    /// The flat side the switch sits in, and its direction. Batteries leave room for it at the
-    /// bottom; with USB-C the cable leaves there and the switch moves to the right.
-    pub fn switch_side(&self) -> u32 {
-        if self.power == Power::Battery { 0 } else { (f64::from(self.sides) / 4.0).round() as u32 }
-    }
-
-    pub fn switch_angle(&self) -> f64 {
-        if self.power == Power::Battery {
-            -FRAC_PI_2
-        } else if self.cornered() {
-            FRAC_PI_2
-        } else if self.round() {
-            0.0
-        } else {
-            -FRAC_PI_2 + f64::from(self.switch_side()) * 2.0 * self.half_angle()
-        }
-    }
-
-    /// How far from the axis the wall is that the switch sits in.
-    pub fn switch_from(&self) -> f64 {
-        if self.cornered() { self.tips()[usize::from(self.power == Power::UsbC)] } else { self.base_half() }
     }
 
     /// Half the width of the USB-C socket's seat with its walls.
@@ -108,66 +88,17 @@ impl Spec {
         if self.cornered() { corner::FOOT } else { FLOOR }
     }
 
-    /// Outward and sideways direction of flat side `k`; side 0 faces down (in a corner to the lower right).
-    pub(crate) fn axes(&self, k: u32) -> ([f64; 2], [f64; 2]) {
-        let a = self.turned() - FRAC_PI_2 + f64::from(k) * 2.0 * self.half_angle();
-        ([a.cos(), a.sin()], [-a.sin(), a.cos()])
-    }
-
-    /// Distance from the axis in units where the shade's inside is at `half`.
-    pub(crate) fn apothem(&self, x: f64, y: f64) -> f64 {
-        if self.round() {
-            x.hypot(y)
-        } else {
-            (0..self.sides).map(|k| self.axes(k).0).map(|n| x * n[0] + y * n[1]).fold(f64::NEG_INFINITY, f64::max)
-        }
-    }
-
-    /// The outline with its flat sides (or the circle) at `half` from the axis.
-    fn outline(&self, half: f64) -> Vec<Vec2> {
-        let (n, r, turn) = if self.round() {
-            (180, half, 0.0)
-        } else {
-            (self.sides, half / self.half_angle().cos(), -FRAC_PI_2 - self.half_angle())
-        };
-        (0..n)
-            .map(|k| {
-                let a = turn + f64::from(k) / f64::from(n) * TAU;
-                Vec2::new(r * a.cos(), r * a.sin())
-            })
-            .collect()
-    }
-
     fn slab(&self, half: f64, z0: f64, z1: f64) -> Solid {
         lift(Solid::extrude(&vec![self.outline(half)], z1 - z0, 0, 0.0, Vec2::new(1.0, 1.0)), z0)
     }
 
-    /// Where a screw holds the hanging lamp, to its right; another one to its left.
-    pub fn hook(&self) -> [f64; 2] {
-        if self.cornered() {
-            return corner::hook(self);
+    /// A slab whose sides lean from `from` to `to` on their way up.
+    pub(crate) fn leaning(&self, from: f64, to: f64, z0: f64, z1: f64) -> Solid {
+        if self.regular() {
+            return lift(Solid::extrude(&vec![self.outline(from)], z1 - z0, 0, 0.0, Vec2::new(to / from, to / from)), z0);
         }
-        [self.base_half() - 9.5, 8.0]
-    }
-
-    /// Where the magnets sit: in the corners, or four round the circle.
-    pub(crate) fn magnet_spots(&self) -> Vec<[f64; 2]> {
-        let half = self.base_half() - self.magnet_d / 2.0 - 2.6;
-        if self.cornered() {
-            // The tips are at the fold: in the middle of each side instead.
-            return (0..4).map(|k| self.axes(k).0.map(|v| v * half)).collect();
-        }
-        let (n, r, turn) = if self.round() {
-            (4, half, PI / 4.0)
-        } else {
-            (self.sides, half / self.half_angle().cos(), -FRAC_PI_2 - self.half_angle())
-        };
-        (0..n)
-            .map(|k| {
-                let a = turn + f64::from(k) / f64::from(n) * TAU;
-                [r * a.cos(), r * a.sin()]
-            })
-            .collect()
+        let at = |half: f64, z: f64| self.outline(half).into_iter().map(move |p| Vec3::new(p.x, p.y, z));
+        Solid::hull(&at(from, z0).chain(at(to, z1)).collect::<Vec<_>>())
     }
 }
 
@@ -195,26 +126,28 @@ pub struct Kit {
     /// The battery holder's box: two corners. In a corner lamp as it lies on the left wall, x away
     /// from the fold.
     pub bay: Option<[[f64; 3]; 2]>,
+    /// How far that box is turned round the axis.
+    pub bay_turn: f64,
     /// How far out the front of the USB-C board or plate is, and how high its lower side.
     pub usb: Option<[f64; 2]>,
+    /// The direction it looks in.
+    pub usb_angle: f64,
 }
 
 pub fn kit(s: &Spec) -> Kit {
-    let b = s.base_half();
-    let sag = |half: f64| if s.round() { b - (b * b - half * half).sqrt() } else { 0.0 };
     let y = BAY_FROM + BAY_WALL;
     let battery = s.power == Power::Battery;
-    let switch_wall = FLOOR + sag(s.switch_room()[0] / 2.0 + 0.8);
+    let switch_wall = FLOOR + s.sag(s.switch_from(), s.switch_room()[0] / 2.0 + 0.8);
     let bay = if s.cornered() {
         [[corner::bay_in(s), -s.bay()[0] / 2.0, 0.0], [corner::bay_in(s) + s.bay()[1], s.bay()[0] / 2.0, s.bay()[2]]]
     } else {
         [[-s.bay()[0] / 2.0, y, 0.0], [s.bay()[0] / 2.0, y + s.bay()[1], s.bay()[2]]]
     };
-    let front = if s.cornered() { s.tips()[0] } else { b - sag(s.usb_half()) };
+    let front = s.usb_from() - s.sag(s.usb_from(), s.usb_half());
     Kit {
         floor: FLOOR,
         foot: s.foot(),
-        base_half: b,
+        base_half: s.base_half(),
         base_height: s.base_height(),
         switch_wall,
         deep: s.switch_from() - switch_wall - STEM - 2.1,
@@ -225,7 +158,9 @@ pub fn kit(s: &Spec) -> Kit {
         arms: arms(s),
         tube: s.tubed().then(|| [s.tube_outer / 2.0, s.tube_inner / 2.0, tube_foot(s), tube_foot(s) + s.tube_length]),
         bay: battery.then_some(bay),
+        bay_turn: s.bay_turn(),
         usb: (!battery).then(|| [front - SKIN, s.usb_bench()]),
+        usb_angle: s.usb_angle(),
     }
 }
 
@@ -234,25 +169,7 @@ pub fn least_half(s: &Spec) -> f64 {
     if s.cornered() {
         return corner::least_half(s);
     }
-    let play = 1.5;
-    // The switch's body and wires need the depth in front of the stem.
-    let deep = STEM + 2.5 + s.switch_deep() + FLOOR;
-    // A wide one needs a side it fits on.
-    let switch = if s.round() { deep } else { deep.max((s.switch_room()[0] / 2.0 + 3.0) / s.half_angle().tan()) };
-    if s.power == Power::UsbC {
-        return switch.max(42.0) + play;
-    }
-    let (x, y) = (s.bay()[0] / 2.0 + BAY_WALL, BAY_FROM + s.bay()[1] + 2.0 * BAY_WALL);
-    let need = if s.round() {
-        x.hypot(y)
-    } else {
-        (0..s.sides)
-            .map(|k| -FRAC_PI_2 + f64::from(k) * TAU / f64::from(s.sides))
-            .flat_map(|a| [x, -x].map(|x| x * a.cos() + y * a.sin()))
-            .fold(0.0, f64::max)
-    };
-    // The holes for the wall screws sit beside the battery box.
-    need.max(switch).max(s.bay()[0] / 2.0 + BAY_WALL + 14.5) + play
+    s.least()
 }
 
 pub(crate) fn lift(s: Solid, z: f64) -> Solid {
@@ -314,13 +231,13 @@ pub fn build(s: &Spec, picture: &Picture) -> Vec<Part> {
     let sides: &[(&str, f64)] = if s.cornered() { &[(" left", -1.0), (" right", 1.0)] } else { &[("", 0.0)] };
     let mut parts = Vec::new();
     for &(side, way) in sides {
-        let (solid, turn) = if s.cornered() { (corner::tray(s, way), corner::on_bed(way, false)) } else { (tray(s), IDENTITY) };
+        let (solid, turn) = if s.cornered() { (corner::tray(s, way), corner::on_bed(way, false)) } else { (tray(s), s.laid(IDENTITY)) };
         let (name, file) = named("Base", side);
         parts.push(part(&name, &file, Group::Base, solid, turn));
     }
     let shown = pictured(s, picture);
     for &(side, way) in sides {
-        let (lid, turn) = if s.cornered() { (corner::cover(s, way), corner::on_bed(way, true)) } else { (cover(s), FLIP) };
+        let (lid, turn) = if s.cornered() { (corner::cover(s, way), corner::on_bed(way, true)) } else { (cover(s), s.laid(FLIP)) };
         let placed = |f: &Solid| if s.cornered() { corner::fold(f, way) } else { f.clone() };
         let (name, file) = named("Cover", side);
         let Some((room, raised)) = &shown else {
@@ -357,10 +274,10 @@ pub fn build_shade_extras(s: &Spec) -> Vec<Part> {
             parts.push(part(&format!("Magnet frame {side}"), &format!("magnet-frame-{side}"), Group::Shade, corner::frame(s, way), turn));
         }
     } else if s.magnets {
-        parts.push(part("Magnet frame", "magnet-frame", Group::Shade, frame(s), if s.frame_tabs { IDENTITY } else { FLIP }));
+        parts.push(part("Magnet frame", "magnet-frame", Group::Shade, frame(s), s.laid(if s.frame_tabs { IDENTITY } else { FLIP })));
     }
     if s.mode == Mode::Ceiling {
-        parts.push(part("Shade", "shade", Group::Shade, housing(s), IDENTITY));
+        parts.push(part("Shade", "shade", Group::Shade, housing(s), s.laid(IDENTITY)));
     }
     parts
 }
@@ -374,36 +291,36 @@ fn tray(s: &Spec) -> Solid {
     add.push(tube(FLOOR - 0.1, FLOOR + 8.0, STEM + 2.1, STEM + s.clearance));
 
     // The switch. A round wall gets a flat on both sides for head and nut.
-    let (a, z) = (s.switch_angle(), s.switch_z());
+    let (a, z, from) = (s.switch_angle(), s.switch_z(), s.switch_from());
     let seat = s.switch_room()[0] / 2.0 + 0.8;
-    let sag = if s.round() { b - (b * b - seat * seat).sqrt() } else { 0.0 };
+    let sag = s.sag(from, seat);
     if s.round() {
-        let block = cuboid([b - FLOOR - sag, -seat, FLOOR - 0.1], [b, seat, top]);
+        let block = cuboid([from - FLOOR - sag, -seat, FLOOR - 0.1], [from, seat, top]);
         add.push(towards(block, a).intersection(&s.slab(b, 0.0, top)));
-        cut.push(towards(cuboid([b - sag, -seat, z - s.switch_face()[1] / 2.0 - 0.6], [b + 2.0, seat, top + 1.0]), a));
+        cut.push(towards(cuboid([from - sag, -seat, z - s.switch_face()[1] / 2.0 - 0.6], [from + 2.0, seat, top + 1.0]), a));
     }
-    cut.push(towards(switch_hole(s, b - FLOOR - sag - 2.0, b + 2.0), a));
+    cut.push(towards(switch_hole(s, from - FLOOR - sag - 2.0, from + 2.0), a));
 
     // Two holes to hang it on screws: in at the bottom, held at the top.
-    let [x, _] = s.hook();
+    let [x, y] = s.hook();
     for x in [-x, x] {
-        cut.push(rod([x, 0.0], -1.0, FLOOR + 1.0, 4.3, 4.3));
-        cut.push(cuboid([x - 2.1, 0.0, -1.0], [x + 2.1, 8.0, FLOOR + 1.0]));
-        cut.push(rod([x, 8.0], -1.0, FLOOR + 1.0, 2.1, 2.1));
+        cut.push(rod([x, y - 8.0], -1.0, FLOOR + 1.0, 4.3, 4.3));
+        cut.push(cuboid([x - 2.1, y - 8.0, -1.0], [x + 2.1, y, FLOOR + 1.0]));
+        cut.push(rod([x, y], -1.0, FLOOR + 1.0, 2.1, 2.1));
     }
 
     match s.power {
         Power::Battery => {
             let (x, y0, y1) = (s.bay()[0] / 2.0, BAY_FROM + BAY_WALL, BAY_FROM + BAY_WALL + s.bay()[1]);
-            add.push(cuboid([-x - BAY_WALL, y0 - BAY_WALL, 0.0], [x + BAY_WALL, y1 + BAY_WALL, s.bay()[2] + BAY_WALL]));
-            cut.push(cuboid([-x, y0, -1.0], [x, y1, s.bay()[2]]));
+            let turned = |b: Solid| if s.bay_turn() == 0.0 { b } else { towards(b, s.bay_turn()) };
+            add.push(turned(cuboid([-x - BAY_WALL, y0 - BAY_WALL, 0.0], [x + BAY_WALL, y1 + BAY_WALL, s.bay()[2] + BAY_WALL])));
+            cut.push(turned(cuboid([-x, y0, -1.0], [x, y1, s.bay()[2]])));
             // The holder's wires.
-            cut.push(cuboid([x - 7.0, y0 - BAY_WALL - 1.0, s.bay()[2] - 4.0], [x - 2.0, y0 + 0.1, s.bay()[2] + BAY_WALL + 1.0]));
+            cut.push(turned(cuboid([x - 7.0, y0 - BAY_WALL - 1.0, s.bay()[2] - 4.0], [x - 2.0, y0 + 0.1, s.bay()[2] + BAY_WALL + 1.0])));
         }
         Power::UsbC => {
-            let w = s.usb_half();
-            let sag = if s.round() { b - (b * b - w * w).sqrt() } else { 0.0 };
-            let (seat, room) = usb_seat(s, b - SKIN - sag, FLOOR - 0.1);
+            let from = s.usb_from();
+            let (seat, room) = usb_seat(s, from - SKIN - s.sag(from, s.usb_half()), FLOOR - 0.1);
             add.push(seat);
             cut.push(room);
         }
@@ -411,7 +328,7 @@ fn tray(s: &Spec) -> Solid {
     all(add) - all(cut)
 }
 
-/// What holds a USB-C socket at the bottom, its front at `face`, and what is cut out for it.
+/// What holds a USB-C socket in its wall, its front at `face`, and what is cut out for it.
 pub(crate) fn usb_seat(s: &Spec, face: f64, floor: f64) -> (Solid, Solid) {
     let (w, z, mid) = (s.usb_half(), s.usb_bench(), s.usb_z());
     let inner = w - RAIL;
@@ -450,7 +367,7 @@ pub(crate) fn usb_seat(s: &Spec, face: f64, floor: f64) -> (Solid, Solid) {
             ],
         )
     };
-    (towards(all(seat), -FRAC_PI_2), towards(all(room), -FRAC_PI_2))
+    (towards(all(seat), s.usb_angle()), towards(all(room), s.usb_angle()))
 }
 
 fn cover(s: &Spec) -> Solid {
@@ -465,10 +382,10 @@ fn cover(s: &Spec) -> Solid {
         }
     }
     // Room for what sits in the walls.
-    let gap = |half: f64| cuboid([b - 14.0, -half, top - COVER - 5.0], [b + 1.0, half, top - COVER]);
-    cut.push(towards(gap(s.switch_room()[0] / 2.0 + 1.5), s.switch_angle()));
+    let gap = |from: f64, half: f64| cuboid([from - 14.0, -half, top - COVER - 5.0], [from + 1.0, half, top - COVER]);
+    cut.push(towards(gap(s.switch_from(), s.switch_room()[0] / 2.0 + 1.5), s.switch_angle()));
     if s.power == Power::UsbC {
-        cut.push(towards(gap(s.usb_half() + 1.5), -FRAC_PI_2));
+        cut.push(towards(gap(s.usb_from(), s.usb_half() + 1.5), s.usb_angle()));
     }
     all(vec![s.slab(b, top - COVER, top), lip]) - all(cut)
 }
@@ -484,16 +401,17 @@ fn pictured(s: &Spec, picture: &Picture) -> Option<(Solid, Option<Solid>)> {
     let gap = if glued { 0.3 } else { -0.5 };
     let (edge, spots) = if s.magnets { (s.half - 0.1 - FRAME - gap, s.magnet_spots()) } else { (s.base_half() - 1.2, vec![]) };
     let boss = (s.magnet_d + s.clearance) / 2.0 + BOSS + gap;
+    let inside = s.inside(edge);
     let free = |x: f64, y: f64| {
         let holes = spots.iter().map(|m| (x - m[0]).hypot(y - m[1]) - boss).fold(f64::INFINITY, f64::min);
-        (edge - s.apothem(x, y)).min(x.hypot(y) - STEM - s.clearance - gap).min(holes)
+        inside(x, y).min(x.hypot(y) - STEM - s.clearance - gap).min(holes)
     };
     let top = s.base_height();
-    let f = inked(s, picture, edge / s.half_angle().cos(), if glued { 4.0 } else { 1.2 }, |x, y| s.seen(x, y), free);
+    let f = inked(s, picture, if s.regular() { edge / s.half_angle().cos() } else { s.furthest() }, if glued { 4.0 } else { 1.2 }, |x, y| s.seen(x, y), free);
     if glued {
         Some((f.block(0.0, top - SUNK, top + 1.0)?, Some(f.block(-s.clearance, top - SUNK, top + SUNK)?)))
     } else {
-        Some((f.block(0.0, top - s.cover_depth * s.wide(), top + 1.0)?, None))
+        Some((f.block(0.0, top - through(s.cover_depth, COVER) * s.wide(), top + 1.0)?, None))
     }
 }
 
@@ -502,7 +420,7 @@ fn pictured_cap(s: &Spec, picture: &Picture, (cap, solid): (Part, Solid)) -> Vec
     let (top, edge) = (cap.mesh.bbox().1[2], cap.mesh.bbox().1[0].hypot(1.0));
     // In a corner the viewer's eye is known, and the cap is that much closer to it than the fold.
     let k = if s.cornered() { s.viewer / (s.viewer - top) } else { 1.0 };
-    let room = inked(s, picture, edge, 1.2, |x, y| [x * k, y * k], |x, y| edge - x.hypot(y)).block(0.0, top - s.cover_depth.min(CAP), top + 1.0);
+    let room = inked(s, picture, edge, 1.2, |x, y| [x * k, y * k], |x, y| edge - x.hypot(y)).block(0.0, top - through(s.cover_depth, CAP), top + 1.0);
     let Some(room) = room else { return vec![(Part { group: Group::Cover, ..cap }, solid)] };
     let inlay = solid.intersection(&room);
     let solid = solid - room;
@@ -514,6 +432,11 @@ fn pictured_cap(s: &Spec, picture: &Picture, (cap, solid): (Part, Solid)) -> Vec
         both.push((shown, inlay));
     }
     both
+}
+
+/// How deep a picture is cut into what is `thick`.
+fn through(depth: f64, thick: f64) -> f64 {
+    if depth < thick { depth } else { thick + THROUGH }
 }
 
 /// A piece of the picture, ready to print flat.
@@ -582,14 +505,8 @@ fn frame(s: &Spec) -> Solid {
     }
     if s.frame_tabs {
         // One in the middle of each side, or between the magnets.
-        let n = if s.round() { 4 } else { s.sides };
-        let (w, top) = (s.tab_width / 2.0, z1 + s.tab_height);
-        let wall = tab_wall(s, z0, z1, |from, to, z0, z1| {
-            lift(Solid::extrude(&vec![s.outline(from)], z1 - z0, 0, 0.0, Vec2::new(to / from, to / from)), z0)
-        });
-        let tabs = (0..n).map(|k| {
-            towards(cuboid([0.0, -w, z0], [2.0 * s.half, w, top]), -FRAC_PI_2 + f64::from(k) / f64::from(n) * TAU)
-        });
+        let wall = tab_wall(s, z0, z1, |from, to, z0, z1| s.leaning(from, to, z0, z1));
+        let tabs = s.tabs().into_iter().map(|[a, mid, w]| towards(cuboid([0.0, mid - w, z0], [2.0 * s.half * s.tall.max(1.0), mid + w, z1 + s.tab_height]), a));
         add.push(wall.intersection(&all(tabs.collect())));
     }
     all(add) - all(cut)
@@ -599,20 +516,21 @@ fn frame(s: &Spec) -> Solid {
 fn housing(s: &Spec) -> Solid {
     let (d, h, t) = (s.half, s.disc_height, s.thickness);
     let ledge = 3.0;
-    let k = (d - ledge) / d;
-    let funnel = lift(Solid::extrude(&vec![s.outline(d)], ledge, 0, 0.0, Vec2::new(k, k)), h - ledge - 1.0);
+    let funnel = s.leaning(d, d - ledge, h - ledge - 1.0, h - 1.0);
     let ring = s.slab(d + 0.1, h - ledge - 1.0, h) - all(vec![funnel, s.slab(d - ledge, h - 1.1, h + 1.0)]);
     let body = all(vec![s.slab(d + t, 0.0, h + t) - s.slab(d, -1.0, h + t + 1.0), ring]);
     let z = s.switch_z();
     let [r, up] = s.switch_face().map(|v| v / 2.0 + 0.9);
     let straight = if s.slotted() { z + up } else { z };
-    let mut cut = vec![towards(cuboid([d - 3.0, -r, -1.0], [d + t + 3.0, r, straight]), s.switch_angle())];
+    let (switch, usb) = (s.out(s.switch_side()), s.out(s.usb_side()));
+    let back = |from: f64, half: f64| from - s.sag(from, half).max(3.0);
+    let mut cut = vec![towards(cuboid([back(switch, r), -r, -1.0], [switch + t + 3.0, r, straight]), s.switch_angle())];
     if !s.slotted() {
-        cut.push(towards(bore(d - 3.0, d + t + 3.0, z, r), s.switch_angle()));
+        cut.push(towards(bore(back(switch, r), switch + t + 3.0, z, r), s.switch_angle()));
     }
     if s.power == Power::UsbC {
-        cut.push(towards(bore(d - 3.0, d + t + 3.0, s.usb_z(), 7.0), -FRAC_PI_2));
-        cut.push(towards(cuboid([d - 3.0, -7.0, -1.0], [d + t + 3.0, 7.0, s.usb_z()]), -FRAC_PI_2));
+        cut.push(towards(bore(usb - 3.0, usb + t + 3.0, s.usb_z(), 7.0), s.usb_angle()));
+        cut.push(towards(cuboid([usb - 3.0, -7.0, -1.0], [usb + t + 3.0, 7.0, s.usb_z()]), s.usb_angle()));
     }
     body - all(cut)
 }
@@ -650,7 +568,7 @@ fn tube_sleeve(s: &Spec) -> f64 {
 
 /// The shortest tube whose foot stays out of the picture's light, and the longest there is room for.
 pub fn tube_range(s: &Spec) -> [f64; 2] {
-    let shade = (tube_socket(s) + 1.0) * (s.led_height - s.strip()) / s.half;
+    let shade = (tube_socket(s) + 1.0) * (s.led_height - s.strip()) / s.nearest();
     // In a corner the cover rises to both sides, and its halves come in 4 mm above their place.
     let rise = if s.cornered() { 10.7 } else { 0.0 };
     let room = s.led_height + 1.0 + GRIP - s.base_height() - 1.0 - rise - tube_sleeve(s);
@@ -660,7 +578,8 @@ pub fn tube_range(s: &Spec) -> [f64; 2] {
 
 /// Towards corners, where what carries the LED matters least.
 fn arms(s: &Spec) -> f64 {
-    if s.round() { PI / 4.0 } else { FRAC_PI_2 - s.half_angle() + s.turned() }
+    let a = if s.round() { PI / 4.0 } else { FRAC_PI_2 - s.half_angle() + s.turned() };
+    if s.regular() { a } else { (a.sin() * s.tall).atan2(a.cos()) }
 }
 
 /// From a star LED's chip back to the front of its board, and to the board's back.

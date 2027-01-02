@@ -107,22 +107,24 @@ fn compare(s: &Spec, pic: &Picture) -> (f64, f64, u32) {
     let ready = pic.prepared(p);
     let ceiling = s.mode == Mode::Ceiling;
     let depth = if ceiling { s.disc_height - s.led_height } else { s.led_height - s.strip() };
-    let span = if ceiling { s.half * (s.ceiling - s.led_height) / depth } else { p.width / 2.0 + p.x.abs().max(p.y.abs()) };
+    let span = if ceiling { s.furthest() * (s.ceiling - s.led_height) / depth } else { p.width / 2.0 + p.x.abs().max(p.y.abs()) };
     let (mut wrong_light, mut wrong_dark, mut lit, mut dark) = (0, 0, 0u32, 0u32);
-    let n = 260;
+    // A diamond fills only half of the square that is looked at: as many points in it need a finer grid.
+    let n = if ceiling && s.pointed { 370 } else { 260 };
     for i in 0..n * n {
         // Off the middle and the diagonals, where a ray can slip between two triangles or two sides.
         let (x, y) = (((i % n) as f64 + 0.47) / n as f64 * 2.0 - 1.0, ((i / n) as f64 + 0.56) / n as f64 * 2.0 - 1.0);
         let (x, y) = (x * span, y * span);
         let r = x.hypot(y);
         let (target, mag) = if ceiling {
-            if x.abs().max(y.abs()) * depth / (s.ceiling - s.led_height) > s.half - 5.5 { continue }
+            let k = depth / (s.ceiling - s.led_height);
+            if s.apothem(x * k, y * k) > s.half * (1.0 - 5.5 / s.nearest()) { continue }
             ([-x, y, s.ceiling], (s.ceiling - s.led_height) / depth)
         } else {
             let at = on_wall(s, x, y);
-            let far = at[0].hypot(at[1]);
-            if far < s.half * 1.5 * s.led_height / depth || far / s.half * (1.0 - s.reach) > 0.93 { continue }
-            (at, r.max(far * s.wide()) / s.half)
+            let far = s.apothem(at[0], at[1]);
+            if far < s.half * 1.06 * s.led_height / depth || far / s.half * (1.0 - s.reach) > 0.93 { continue }
+            (at, (r / s.nearest()).max(far * s.wide() / s.half))
         };
         let want = |x: f64, y: f64| ready.wanted(p, 0.0, x, y) > 0.5;
         let w = want(x, y);
@@ -237,7 +239,7 @@ fn all_round_the_picture_it_can_be_dark() {
     }
     for (mode, layout) in [(Mode::Wall, Layout::Ring), (Mode::Corner, Layout::Flat), (Mode::Ceiling, Layout::Flat)] {
         let s = spec(|s| {
-            s.mode = mode;
+            s.mode = mode; s.pointed = mode == Mode::Corner;
             s.placement.surround = true;
             s.placement.layout = layout;
             if mode == Mode::Ceiling { (s.led_height, s.placement.width) = (50.0, 1200.0) }
@@ -274,7 +276,7 @@ fn glue_tabs_stay_out_of_the_shadow() {
 fn a_blacked_out_shade_holds_together_without_a_picture() {
     let blank = Picture::from_bytes(1, 1, &[0]).unwrap();
     for (sides, mode) in [(0, Mode::Wall), (3, Mode::Wall), (4, Mode::Corner), (8, Mode::Wall)] {
-        let s = spec(|s| { s.sides = sides; s.mode = mode; s.blackout = true; s.bridges = false });
+        let s = spec(|s| { s.sides = sides; s.mode = mode; s.pointed = mode == Mode::Corner; s.blackout = true; s.bridges = false });
         let (parts, r) = build(&s, &blank);
         // A corner's shade rises to both sides, with the walls.
         let rise = if mode == Mode::Corner { (s.half + s.thickness) * s.wide() } else { 0.0 };
@@ -287,7 +289,7 @@ fn a_blacked_out_shade_holds_together_without_a_picture() {
 fn round_a_corner() {
     for (surround, kind) in [(false, Kind::Tree), (false, Kind::Mandala), (true, Kind::Leaves)] {
         let s = spec(|s| {
-            s.mode = Mode::Corner;
+            s.mode = Mode::Corner; s.pointed = true;
             s.led_height = 140.0;
             s.placement.width = 560.0;
             s.placement.x = 30.0;
@@ -333,7 +335,7 @@ fn every_bar_of_a_set_reaches_its_pieces() {
 fn nothing_of_a_corner_lamp_shows_in_its_picture() {
     let blank = Picture::from_bytes(1, 1, &[0]).unwrap();
     for (power, hole, tabs) in [(Power::Battery, 12.0, true), (Power::UsbC, 12.0, false), (Power::Battery, 22.0, false), (Power::Battery, 0.0, true)] {
-        let s = spec(|s| { s.mode = Mode::Corner; s.switch_kind = if hole == 0.0 { SwitchKind::Slot } else { SwitchKind::Button }; s.power = power; s.switch_hole = hole; s.frame_tabs = tabs; s.led_height = 140.0 });
+        let s = spec(|s| { s.mode = Mode::Corner; s.pointed = true; s.switch_kind = if hole == 0.0 { SwitchKind::Slot } else { SwitchKind::Button }; s.power = power; s.switch_hole = hole; s.frame_tabs = tabs; s.led_height = 140.0 });
         let (parts, _) = build(&s, &blank);
         let base = shadowgrove_core::base::build(&s, &blank);
         let all = Scene::new([0.0, 0.0, s.led_height], &parts.iter().chain(&base).filter(|p| !["cap", "led-plate", "light-cage"].contains(&p.file.as_str())).map(|p| &p.mesh).collect::<Vec<_>>());
@@ -358,7 +360,7 @@ fn what_surrounds_a_round_picture_begins_at_its_circle() {
     for (mode, kind, invert) in [(Mode::Wall, Kind::Tree, false), (Mode::Corner, Kind::Mandala, false), (Mode::Wall, Kind::Cells, true)] {
         for surround in [true, false] {
             let s = spec(|s| {
-                s.mode = mode;
+                s.mode = mode; s.pointed = mode == Mode::Corner;
                 s.led_height = if mode == Mode::Corner { 180.0 } else { 100.0 };
                 s.placement.width = 400.0;
                 s.placement.surround = surround;
@@ -387,7 +389,7 @@ fn rings_hold_in_every_mode() {
     for mode in [Mode::Wall, Mode::Corner, Mode::Ceiling] {
         for kind in [Kind::Skyline, Kind::Forest, Kind::Mountains] {
             let s = spec(|s| {
-                s.mode = mode;
+                s.mode = mode; s.pointed = mode == Mode::Corner;
                 s.sides = if kind == Kind::Forest { 4 } else { 0 };
                 s.cell = 0.35;
                 s.led_height = if mode == Mode::Ceiling { 50.0 } else { 100.0 };
@@ -522,3 +524,28 @@ fn a_regular_picture_is_held_regularly() {
     }
     assert_eq!(regular(&spec(|s| (s.mode, s.sides, s.led_height, s.placement.width) = (Mode::Ceiling, 0, 50.0, 1900.0)), &six, 6), 6);
 }
+
+/// The same picture from every shape: wide, tall, and round every corner.
+fn any_shape(mode: Mode, sides: u32, pointed: bool) {
+    for (tall, kind) in [(0.6, Kind::Tree), (1.0, Kind::Mandala), (1.7, Kind::Leaves)] {
+        let s = spec(|s| {
+            (s.mode, s.sides, s.pointed, s.tall) = (mode, sides, pointed, tall);
+            match mode {
+                Mode::Wall => s.placement.width = 760.0,
+                Mode::Corner => (s.led_height, s.placement.width) = (180.0, 620.0),
+                Mode::Ceiling => (s.led_height, s.placement.width) = (50.0, 2600.0),
+            }
+        });
+        // Most of a large ceiling is beside a tree.
+        let kind = if mode == Mode::Ceiling { Kind::Cells } else { kind };
+        println!("{tall}: {:?}", compare(&s, &picture(kind)));
+        faithful(&s, &picture(kind), 0.02);
+    }
+}
+
+macro_rules! any_shape {
+    ($($name:ident $mode:ident $sides:literal $pointed:literal),*) => { $(#[test] fn $name() { any_shape(Mode::$mode, $sides, $pointed) })* };
+}
+any_shape!(seen_wall_ellipse Wall 0 false, seen_wall_triangle Wall 3 false, seen_wall_rectangle Wall 4 false, seen_wall_diamond Wall 4 true, seen_wall_pentagon Wall 5 false, seen_wall_octagon Wall 8 false,
+           seen_ceiling_ellipse Ceiling 0 false, seen_ceiling_diamond Ceiling 4 true, seen_ceiling_hexagon Ceiling 6 false,
+           seen_corner_ellipse Corner 0 false, seen_corner_triangle Corner 3 false, seen_corner_rectangle Corner 4 false, seen_corner_diamond Corner 4 true, seen_corner_hexagon Corner 6 false);

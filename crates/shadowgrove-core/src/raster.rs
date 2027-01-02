@@ -465,25 +465,27 @@ impl Field {
     /// The sides of a shade next to each other, as they are glued: neighbours share a column.
     pub(crate) fn joined(sides: &[&Field]) -> Field {
         let one = sides[0];
-        let (n, h) = (one.w - 1, sides.iter().map(|s| s.h).max().unwrap_or(0));
-        let mut all = Field { w: n * sides.len() + 1, h, v: vec![0.0; (n * sides.len() + 1) * h], wraps: true, ..*one };
-        for (k, s) in sides.iter().enumerate() {
-            for (from, to) in s.v.chunks_exact(s.w).zip(all.v.chunks_exact_mut(n * sides.len() + 1)) {
-                let to = &mut to[k * n..=(k + 1) * n];
+        let (w, h) = (sides.iter().map(|s| s.w - 1).sum::<usize>() + 1, sides.iter().map(|s| s.h).max().unwrap_or(0));
+        let mut all = Field { w, h, v: vec![0.0; w * h], wraps: true, ..*one };
+        let mut at = 0;
+        for s in sides {
+            for (from, to) in s.v.chunks_exact(s.w).zip(all.v.chunks_exact_mut(w)) {
+                let to = &mut to[at..at + s.w];
                 // The one column both have.
                 let first = to[0].max(from[0]);
                 to.copy_from_slice(from);
                 to[0] = first;
             }
+            at += s.w - 1;
         }
         all.close_seam();
         all
     }
 
     /// Ties loose bits to what `anchored` holds (node index), by short bars that share the picture's
-    /// symmetry. Bits smaller than `crumb` mm² are taken away instead. `bars`: how wide, nodes per
-    /// side of the lamp, and whether bars may run along the edge between two.
-    pub fn tie(&mut self, anchored: impl Fn(usize) -> bool, crumb: f64, bars: Option<(f64, usize, bool)>) -> Ties {
+    /// symmetry. Bits smaller than `crumb` mm² are taken away instead. `bars`: how wide, where the
+    /// lamp's sides begin and end in nodes, and whether bars may run along the edge between two.
+    pub fn tie(&mut self, anchored: impl Fn(usize) -> bool, crumb: f64, bars: Option<(f64, &[usize], bool)>) -> Ties {
         let mut ties = Ties::default();
         let mut runs = self.bits().runs(false, self.wraps);
         let (mut of, n) = runs.pieces();
@@ -506,7 +508,7 @@ impl Field {
             }
         }
         ties.islands = (1..=n).filter(|&l| !root[l] && !crumbs[l]).count();
-        let Some((width, side, upright)) = bars.filter(|_| ties.islands > 0 && root.contains(&true)) else {
+        let Some((width, edges, upright)) = bars.filter(|_| ties.islands > 0 && root.contains(&true)) else {
             ties.loose = ties.islands;
             return ties;
         };
@@ -514,7 +516,7 @@ impl Field {
         // Where the areas nearest to two pieces meet, the way between them is short: the best
         // meeting point per pair makes the edges of a shortest tree over all pieces.
         let label = self.labels(&runs, &of);
-        let sym = Symmetry::of(self, side);
+        let sym = Symmetry::of(self, edges);
         // A closed shade goes on past its seam.
         let (span, pad) = if self.wraps { (w - 1, w / 3) } else { (w, 0) };
         let (wide, x0) = (span + 2 * pad, pad as f64);
@@ -715,7 +717,7 @@ mod tests {
     #[test]
     fn islands_are_tied_to_the_bottom() {
         let mut f = field(&["..........", ".##....##.", ".##....##.", "..........", "..........", "##########"]);
-        let t = f.tie(|i| i < 10, 1.0, Some((1.0, 10, false)));
+        let t = f.tie(|i| i < 10, 1.0, Some((1.0, &[0, 10], false)));
         assert_eq!((t.islands, t.loose, t.bars.len()), (2, 0, 2));
         assert_eq!(f.components().1, 1);
     }
@@ -727,7 +729,7 @@ mod tests {
         let ink = |x: usize, y: usize| y < 10 || (40..=90).contains(&x) && (20..=40).contains(&y) || (120..=130).contains(&x) && y < 70;
         let v = (0..w * h).map(|i| if ink(i % w, i / w) { 1.0 } else { 0.0 }).collect();
         let mut f = Field { w, h, dx: 0.5, dy: 0.5, v, wraps: false };
-        let t = f.tie(|i| i < w, 1.0, Some((1.0, w - 1, false)));
+        let t = f.tie(|i| i < w, 1.0, Some((1.0, &[0, w - 1], false)));
         assert_eq!((t.loose, t.bars.len()), (0, 1));
         assert!((t.bars[0][0][0] - 32.5).abs() < 1.5, "{:?}", t.bars);
     }

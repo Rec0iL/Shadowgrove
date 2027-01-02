@@ -28,6 +28,10 @@ export interface Placement {
 export interface Spec {
   mode: Mode;
   sides: number;
+  /** A square that stands on a corner. */
+  pointed: boolean;
+  /** Height stretched against the width; 1 is the regular shape. */
+  tall: number;
   one_piece: boolean;
   half: number;
   led_height: number;
@@ -146,6 +150,8 @@ export interface Built {
   spec: Spec;
   notes: string[];
   least_half: number;
+  /** How wide the shade can be at the height it has, and how tall at its width: least and most, in mm. */
+  ranges: [[number, number], [number, number]];
   switch: { angle: number; z: number; from: number };
   steps: Step[];
   needs: Need[];
@@ -180,8 +186,11 @@ export interface Kit {
   /** Outer and inner radius, lower and upper end. */
   tube: [number, number, number, number] | null;
   bay: [Vec3, Vec3] | null;
+  /** How far it is turned round the axis. */
+  bay_turn: number;
   /** How far out the front of the USB-C board or plate is, and how high its lower side. */
   usb: [number, number] | null;
+  usb_angle: number;
 }
 
 /** Darkness per pixel, rows from the top. */
@@ -200,6 +209,8 @@ export interface Ink {
 export const DEFAULTS: Spec = {
   mode: 'wall',
   sides: 4,
+  pointed: false,
+  tall: 1,
   one_piece: false,
   half: 50,
   led_height: 100,

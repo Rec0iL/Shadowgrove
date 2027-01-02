@@ -37,16 +37,17 @@ pub(crate) struct Symmetry {
     maps: Vec<Map>,
     /// Nodes once round a closed shade, 0 for a flat field.
     round: f64,
-    /// Nodes per side of the lamp.
-    side: f64,
+    /// Where the lamp's sides begin and end, in nodes.
+    edges: Vec<f64>,
 }
 
 impl Symmetry {
-    /// `side`: nodes per side of the lamp. Bars must not leave theirs, so only whole sides turn.
-    pub fn of(f: &Field, side: usize) -> Symmetry {
+    /// `edges`: where the lamp's sides begin and end, in nodes. Bars must not leave theirs, so sides
+    /// only change places with others as long.
+    pub fn of(f: &Field, edges: &[usize]) -> Symmetry {
         let span = f.w - usize::from(f.wraps);
         let round = if f.wraps { span as f64 } else { 0.0 };
-        let mut sym = Symmetry { maps: vec![Map { m: [1.0, 0.0, 0.0, 1.0], t: [0.0; 2] }], round, side: side as f64 };
+        let mut sym = Symmetry { maps: vec![Map { m: [1.0, 0.0, 0.0, 1.0], t: [0.0; 2] }], round, edges: edges.iter().map(|&e| e as f64).collect() };
         let on = f.bits();
         let off = on.clone().not();
         // Rows of nothing but light or shadow, like the foot, say nothing.
@@ -83,7 +84,14 @@ impl Symmetry {
             }
             Some(worst)
         };
-        let sides = (span / side.max(1)).max(1) as u32;
+        let sides = (edges.len() - 1) as u32;
+        // Whether an edge comes to lie on every edge.
+        let fits = |to: &dyn Fn(f64) -> f64| {
+            edges.iter().all(|&e| {
+                let at = to(e as f64).rem_euclid(round);
+                edges.iter().any(|&o| (at - o as f64).abs() < 0.5 || (at - o as f64).abs() > round - 0.5)
+            })
+        };
         let mid = [(f.w - 1) as f64 / 2.0, (f.h - 1) as f64 / 2.0];
         let turned = |share: f64| {
             if f.wraps {
@@ -93,7 +101,7 @@ impl Symmetry {
             Map { m: [c, -s, s, c], t: [mid[0] - c * mid[0] + s * mid[1], mid[1] - s * mid[0] - c * mid[1]] }
         };
         let turns = if f.wraps || f.w == f.h {
-            (2..=TURNS).rev().filter(|n| !f.wraps || sides == 1 || sides % n == 0).find(|&n| differs(&turned(1.0 / f64::from(n))).is_some())
+            (2..=TURNS).rev().filter(|n| !f.wraps || sides == 1 || fits(&|x| x + round / f64::from(*n))).find(|&n| differs(&turned(1.0 / f64::from(n))).is_some())
         } else {
             None
         }
@@ -111,6 +119,9 @@ impl Symmetry {
         let best = (0..tries)
             .filter(|&k| f.w == f.h || f.wraps || k == 1)
             .map(|k| f64::from(k) / f64::from(tries))
+            // The mirror of the first edge: where sides differ, it may lie on any other.
+            .map(|share| if f.wraps && sides > 1 { edges[(share * f64::from(sides)).round() as usize] as f64 / round } else { share })
+            .filter(|&share| !f.wraps || sides == 1 || fits(&|x| share * round - x))
             .filter_map(|share| Some((differs(&mirrored(share))?, share)))
             .min_by(|a, b| a.0.total_cmp(&b.0));
         let share = |k: u32| f64::from(k) / f64::from(turns);
@@ -195,15 +206,23 @@ impl Symmetry {
 
     /// How far a bar is from the middle of its side.
     pub fn off_middle(&self, bar: Bar) -> f64 {
+        let (x, side) = self.along_side(bar);
+        (x - side / 2.0).abs()
+    }
+
+    /// How far a bar's middle is along its side, and how long that is.
+    fn along_side(&self, bar: Bar) -> (f64, f64) {
         let x = (bar[0][0] + bar[1][0]) / 2.0;
-        (x.rem_euclid(self.side) - self.side / 2.0).abs()
+        let x = if self.round > 0.0 { x.rem_euclid(self.round) } else { x };
+        let k = self.edges[1..self.edges.len() - 1].iter().filter(|&&e| e <= x).count();
+        (x - self.edges[k], self.edges[k + 1] - self.edges[k])
     }
 
     /// The whole set a bar belongs to, itself first. Bars closer than `close` are one, in the middle.
     /// `folds`: a bar may run along an edge between two sides.
     pub fn set(&self, bar: Bar, close: f64, folds: bool) -> Vec<Bar> {
         let mut own = bar;
-        if let Some(mid) = self.centred(bar, close).filter(|b| folds || self.side / 2.0 - self.off_middle(*b) > close) {
+        if let Some(mid) = self.centred(bar, close).filter(|b| folds || self.along_side(*b).1 / 2.0 - self.off_middle(*b) > close) {
             own = mid;
         }
         let mut set: Vec<Bar> = Vec::new();

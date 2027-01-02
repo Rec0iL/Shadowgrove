@@ -173,6 +173,7 @@ pub unsafe extern "C" fn build(what: u32, ptr: *mut u8, len: usize) -> u64 {
         let a = answer(&json!({
             "parts": heads, "report": report, "spec": spec, "notes": notes,
             "least_half": base::least_half(&spec).ceil(),
+            "ranges": spec.ranges(),
             "switch": { "angle": spec.switch_angle(), "z": spec.switch_z(), "from": spec.switch_from() },
             "steps": export::steps(&spec, s.base.iter().any(|p| p.file.starts_with("cover-picture"))),
             "needs": export::needs(&spec),

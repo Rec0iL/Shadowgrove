@@ -16,6 +16,7 @@
   import Blend from './Blend.svelte';
   import Choice from './Choice.svelte';
   import Icon from './Icon.svelte';
+  import Lock from './Lock.svelte';
   import Pictures from './Pictures.svelte';
   import Slider from './Slider.svelte';
   import Toggle from './Toggle.svelte';
@@ -244,12 +245,12 @@
 <div class="pair">
   <Toggle label={t('Swap light and dark')} checked={s.placement.invert} onpick={() => tone('invert')} />
   {#if lowest}
-    <button
-      class={['link', { on: studio.linked }]}
-      aria-pressed={studio.linked}
-      aria-label={t('Switch both together')}
+    <Lock
+      label={t('Switch both together')}
+      on={studio.linked}
       title={studio.linked ? t('Both switch together. Click to switch them one by one.') : t('Each switches on its own. Click to switch both together.')}
-      onclick={() => studio.setLinked(!studio.linked)}><Icon name={studio.linked ? 'lock' : 'unlock'} size={18} /></button>
+      onclick={() => studio.setLinked(!studio.linked)}
+    />
   {/if}
   <Toggle
     label={t('Darken around the picture')}
@@ -305,7 +306,7 @@
     <Slider label={t('Up and down')} unit=" cm" step={0.5} min={ceiling ? -150 : -50} max={ceiling ? 150 : 50} show={(v) => v / 10} read={(v) => v * 10} bind:value={s.placement.y} onchange={change} />
     <Slider label={t('Turn')} unit="°" min={-180} max={180} bind:value={s.placement.rotation} onchange={change} />
   {/if}
-  {#if src.type === 'pattern' && isRing(src.kind) && s.mode === 'wall' && s.sides !== 0}
+  {#if src.type === 'pattern' && isRing(src.kind) && s.mode === 'wall' && (s.sides !== 0 || s.tall !== 1)}
     <p class="note">{t('A ring looks best on a round shade.')}</p>
   {/if}
 </section>
@@ -449,46 +450,9 @@
     outline: 2px solid var(--text);
     outline-offset: 1px;
   }
-  /* The lock sits between the two switches it ties together. */
   .pair {
     display: grid;
     gap: 2px;
-  }
-  .link {
-    position: relative;
-    justify-self: end;
-    display: grid;
-    place-items: center;
-    width: 42px;
-    height: 32px;
-    color: var(--soft);
-    transition: color var(--quick);
-  }
-  .link::before,
-  .link::after {
-    content: '';
-    position: absolute;
-    width: 1.6px;
-    height: 7px;
-    background: currentColor;
-    opacity: 0;
-    transition: opacity var(--quick);
-  }
-  .link::before {
-    top: -1px;
-  }
-  .link::after {
-    bottom: -1px;
-  }
-  .link.on {
-    color: var(--key);
-  }
-  .link.on::before,
-  .link.on::after {
-    opacity: 1;
-  }
-  .link:hover {
-    color: var(--text);
   }
   .with {
     display: grid;

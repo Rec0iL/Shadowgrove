@@ -17,13 +17,14 @@ fn solid(p: &Part) -> Solid {
 }
 
 fn check(mode: Mode, sides: u32) {
+    let pointed = mode == Mode::Corner;
     for power in [Power::Battery, Power::UsbC] {
         for (width, height, rim) in [(19.0, 13.0, 1.2), (4.0, 3.0, 0.3), (30.0, 22.0, 4.0), (6.0, 22.0, 1.0)] {
-            let s = Spec { mode, sides, power, switch_kind: SwitchKind::Slot, slot_width: width, slot_height: height, slot_rim: rim, half: 1.0, cell: 0.4, led_height: 60.0, ..Default::default() };
+            let s = Spec { mode, sides, pointed, power, switch_kind: SwitchKind::Slot, slot_width: width, slot_height: height, slot_rim: rim, half: 1.0, cell: 0.4, led_height: 60.0, ..Default::default() };
             whole(s, &format!("{mode:?} {sides} {power:?} {width} x {height}"));
         }
         for (hole, head) in [(12.0, 14.0), (19.0, 22.0), (4.0, 4.5), (8.3, 10.5), (22.0, 34.0)] {
-            let s = Spec { mode, sides, power, clear_tube: hole > 12.0, switch_hole: hole, switch_head: head, half: 1.0, cell: 0.4, led_height: 60.0, ..Default::default() };
+            let s = Spec { mode, sides, pointed, power, clear_tube: hole > 12.0, switch_hole: hole, switch_head: head, half: 1.0, cell: 0.4, led_height: 60.0, ..Default::default() };
             whole(s, &format!("{mode:?} {sides} {power:?} {hole}"));
         }
     }
@@ -38,7 +39,8 @@ fn whole(s: Spec, what: &str) {
     parts.extend(build_shade(&s, &pic).0);
     for p in &parts {
         assert!(p.mesh.is_closed(), "{what}: {} is not watertight", p.name);
-        assert_eq!(solid(p).decompose().len(), 1, "{what}: {} is in several pieces", p.name);
+        let pieces: Vec<_> = solid(p).decompose().iter().map(|s| (s.volume(), s.bounding_box())).collect();
+        assert_eq!(pieces.len(), 1, "{what}: {} is in several pieces: {pieces:?}", p.name);
         let size = p.size();
         assert!(Part::fits(size, s.bed), "{what}: {} is {size:?}", p.name);
     }
@@ -77,7 +79,7 @@ fn a_frame_with_tabs_fits_every_shape() {
         [(Mode::Wall, 5.0, 24.0, 1.6), (Mode::Ceiling, 5.0, 24.0, 1.6), (Mode::Wall, 20.0, 999.0, 3.4), (Mode::Wall, 2.0, 4.0, 0.8)]
     {
         for sides in [0, 3, 4, 5, 6, 8] {
-            let s = Spec { mode, sides, magnets: true, frame_tabs: true, tab_height, tab_width, tab_thickness, cell: 0.4, led_height: 60.0, ..Default::default() }.sanitized().0;
+            let s = Spec { mode, pointed: mode == Mode::Corner, sides, magnets: true, frame_tabs: true, tab_height, tab_width, tab_thickness, cell: 0.4, led_height: 60.0, ..Default::default() }.sanitized().0;
             let mut parts = base::build(&s, &half_dark());
             parts.extend(build_shade(&s, &half_dark()).0);
             let frame = parts.iter().find(|p| p.file == "magnet-frame").unwrap();
@@ -108,7 +110,7 @@ fn a_chamfer_stiffens_the_tabs() {
 #[test]
 fn a_corner_frame_takes_every_tab() {
     for (tab_height, tab_width, tab_thickness) in [(5.0, 24.0, 1.6), (20.0, 999.0, 3.4), (2.0, 4.0, 0.8)] {
-        let s = Spec { mode: Mode::Corner, magnets: true, frame_tabs: true, tab_height, tab_width, tab_thickness, cell: 0.4, led_height: 180.0, ..Default::default() }.sanitized().0;
+        let s = Spec { mode: Mode::Corner, pointed: true, magnets: true, frame_tabs: true, tab_height, tab_width, tab_thickness, cell: 0.4, led_height: 180.0, ..Default::default() }.sanitized().0;
         let mut parts = base::build(&s, &half_dark());
         parts.extend(build_shade(&s, &half_dark()).0);
         let halves: Vec<_> = parts.iter().filter(|p| p.file.starts_with("magnet-frame")).collect();
@@ -170,7 +172,7 @@ fn a_clear_tube_holds_the_light() {
 fn wires_slide_out_of_the_stem() {
     for mode in [Mode::Wall, Mode::Corner, Mode::Ceiling] {
         for led_height in [1.0, 200.0] {
-            let s = Spec { mode, led_height, ..Default::default() }.sanitized().0;
+            let s = Spec { mode, pointed: mode == Mode::Corner, led_height, ..Default::default() }.sanitized().0;
             let parts = base::build(&s, &Picture::from_bytes(1, 1, &[0]).unwrap());
             let stem = solid(parts.iter().find(|p| p.file == "stem").unwrap());
             let (foot, end) = (base::kit(&s).foot, base::kit(&s).stem);
@@ -201,7 +203,7 @@ fn a_star_has_room_for_three_cells_in_every_lamp() {
     for (cells, size) in [(Cells::Aaa, [52.5, 37.5, 13.2]), (Cells::Aa, [58.0, 48.3, 16.2])] {
         for (mode, sides) in [(Mode::Wall, 4), (Mode::Wall, 0), (Mode::Wall, 3), (Mode::Wall, 5), (Mode::Wall, 8), (Mode::Corner, 4), (Mode::Ceiling, 6)] {
             let what = format!("{cells:?} {mode:?} {sides}");
-            let s = Spec { led_kind: LedKind::Star, mode, sides, cells, half: 1.0, cell: 0.4, led_height: 60.0, ..Default::default() };
+            let s = Spec { led_kind: LedKind::Star, mode, pointed: mode == Mode::Corner, sides, cells, half: 1.0, cell: 0.4, led_height: 60.0, ..Default::default() };
             whole(s.clone(), &what);
             let s = s.sanitized().0;
             println!("{what}: {:.0} mm wide", 2.0 * s.half);
@@ -232,7 +234,7 @@ fn a_star_led_fits_every_lamp() {
         (Mode::Ceiling, 4, Power::UsbC, false, 50.0),
     ] {
         let what = format!("{mode:?} {sides} {power:?} tube {clear_tube}");
-        let s = Spec { led_kind: LedKind::Star, mode, sides, power, clear_tube, led_height, blackout: true, cell: 0.4, ..Default::default() }.sanitized().0;
+        let s = Spec { led_kind: LedKind::Star, mode, pointed: mode == Mode::Corner, sides, power, clear_tube, led_height, blackout: true, cell: 0.4, ..Default::default() }.sanitized().0;
         let mut parts = base::build(&s, &half_dark());
         parts.extend(build_shade(&s, &half_dark()).0);
         for p in &parts {
@@ -276,7 +278,7 @@ fn usb_fits(mode: Mode, sides: u32) {
         (Plate, 20.0, 0.0, 6.8, 1.5), (Plate, 16.0, 0.0, 4.0, 0.8), (Plate, 30.0, 0.0, 14.0, 3.0),
     ] {
         let what = format!("{mode:?} {sides} {usb_mount:?} {usb_width}");
-        let s = Spec { mode, sides, power: Power::UsbC, usb_mount, usb_width, usb_length, usb_height, usb_thickness, half: 1.0, cell: 0.6, led_height: 60.0, ..Default::default() }.sanitized().0;
+        let s = Spec { mode, pointed: mode == Mode::Corner, sides, power: Power::UsbC, usb_mount, usb_width, usb_length, usb_height, usb_thickness, half: 1.0, cell: 0.6, led_height: 60.0, ..Default::default() }.sanitized().0;
         let mut parts = base::build(&s, &half_dark());
         let trays = parts.iter().take_while(|p| p.name.starts_with("Base")).count();
         parts.extend(build_shade(&s, &half_dark()).0);
@@ -373,7 +375,7 @@ fn the_cover_shows_what_the_lamp_hides() {
 fn a_picture_can_go_right_through_the_cover_and_over_the_cap() {
     for (mode, sides, led_kind, clear_tube) in [(Mode::Wall, 4, LedKind::Hat, false), (Mode::Wall, 0, LedKind::Star, true), (Mode::Wall, 6, LedKind::Hat, true), (Mode::Corner, 4, LedKind::Star, false)] {
         let what = format!("{mode:?} {sides} {led_kind:?} {clear_tube}");
-        let plain = Spec { mode, sides, led_kind, clear_tube, led_height: 120.0, cell: 0.4, ..Default::default() }.sanitized().0;
+        let plain = Spec { mode, pointed: mode == Mode::Corner, sides, led_kind, clear_tube, led_height: 120.0, cell: 0.4, ..Default::default() }.sanitized().0;
         let s = Spec { cover_picture: CoverPicture::Inlay, cover_depth: 9.0, cap_picture: true, ..plain.clone() }.sanitized().0;
         let parts = base::build(&s, &half_dark());
         let volume = |parts: &[Part], of: &str| parts.iter().filter(|p| p.file.starts_with(of)).map(|p| p.mesh.volume()).sum::<f64>();
@@ -396,7 +398,7 @@ fn a_picture_can_go_right_through_the_cover_and_over_the_cap() {
 #[test]
 fn sides_carry_their_number_where_the_base_hides_it() {
     for (mode, sides, switch_head) in [(Mode::Wall, 4, 14.0), (Mode::Wall, 8, 34.0), (Mode::Wall, 3, 14.0), (Mode::Corner, 4, 14.0)] {
-        let plain = Spec { mode, sides, switch_hole: switch_head - 2.0, switch_head, cell: 0.4, ..Default::default() }.sanitized().0;
+        let plain = Spec { mode, pointed: mode == Mode::Corner, sides, switch_hole: switch_head - 2.0, switch_head, cell: 0.4, ..Default::default() }.sanitized().0;
         let s = Spec { side_numbers: true, ..plain.clone() };
         let (a, b) = (build_shade(&plain, &half_dark()).0, build_shade(&s, &half_dark()).0);
         let mut signed = 0;
@@ -445,7 +447,7 @@ fn the_halves_of_a_corner_cover_go_round_the_stem() {
         (Power::Battery, false, 60.0, LedKind::Hat), (Power::UsbC, false, 180.0, LedKind::Hat), (Power::Battery, true, 60.0, LedKind::Hat), (Power::UsbC, true, 180.0, LedKind::Hat),
         (Power::Battery, false, 60.0, LedKind::Star), (Power::UsbC, true, 60.0, LedKind::Star), (Power::Battery, true, 60.0, LedKind::Star),
     ].into_iter().flat_map(|w| [(w, false, 2.0), (w, true, 2.0), (w, true, 1.0)]).map(|((a, b, c, d), m, h)| (a, b, c, d, m, h)) {
-        let s = Spec { led_kind, magnets, magnet_h, mode: Mode::Corner, power, clear_tube, led_height, tube_length: 300.0, cell: 0.4, ..Default::default() }.sanitized().0;
+        let s = Spec { led_kind, magnets, magnet_h, mode: Mode::Corner, pointed: true, power, clear_tube, led_height, tube_length: 300.0, cell: 0.4, ..Default::default() }.sanitized().0;
         let parts = base::build(&s, &Picture::default());
         let (halves, rest): (Vec<_>, Vec<_>) = parts.iter().partition(|p| p.name.starts_with("Cover"));
         assert_eq!(halves.len(), 2);
@@ -510,7 +512,7 @@ fn the_steps_name_every_part_in_an_order_that_can_be_built() {
         (Mode::Corner, Power::Battery, true, 4),
         (Mode::Ceiling, Power::Battery, true, 0),
     ] {
-        let s = Spec { mode, power, magnets, sides, cover_picture: CoverPicture::Glued, ..Default::default() }.sanitized().0;
+        let s = Spec { mode, pointed: mode == Mode::Corner, power, magnets, sides, cover_picture: CoverPicture::Glued, ..Default::default() }.sanitized().0;
         let parts = base::build(&s, &pic);
         let steps = export::steps(&s, s.pictured_cover());
         let at = |id: &str| steps.iter().position(|p| p.id == id);
@@ -532,5 +534,84 @@ fn the_steps_name_every_part_in_an_order_that_can_be_built() {
         assert_eq!(count("magnets"), if !magnets { 0 } else if s.round() { 8 } else { 2 * s.sides });
         assert_eq!((count("cells"), count("usb")), if power == Power::Battery { (2, 0) } else { (0, 1) });
         assert!(base::kit(&s).deep >= s.switch_hole + 10.0, "the button has no room");
+    }
+}
+
+/// Shapes from flat and wide to tall and narrow, with either power and with magnets and glue tabs.
+fn stretched(mode: Mode, sides: u32, pointed: bool) {
+    for tall in [0.5, 0.75, 1.0, 1.4, 2.0] {
+        for (power, magnets, led_kind) in [(Power::Battery, false, LedKind::Hat), (Power::UsbC, true, LedKind::Hat), (Power::Battery, true, LedKind::Star)] {
+            let s = Spec {
+                mode, sides, pointed, tall, power, magnets, led_kind, frame_tabs: magnets, half: 1.0, cell: 0.5, led_height: 60.0,
+                bed: [450.0; 3], ..Default::default()
+            };
+            let [w, h] = s.clone().sanitized().0.size();
+            let what = format!("{mode:?} {sides}{} {tall} {power:?} {led_kind:?}, {w:.0} x {h:.0}", if pointed { " pointed" } else { "" });
+            println!("{what}");
+            whole(s, &what);
+        }
+    }
+}
+
+macro_rules! stretched {
+    ($($name:ident $mode:ident $sides:literal $pointed:literal),*) => { $(#[test] fn $name() { stretched(Mode::$mode, $sides, $pointed) })* };
+}
+stretched!(wall_ellipse Wall 0 false, wall_triangles Wall 3 false, wall_rectangle Wall 4 false, wall_diamond Wall 4 true, wall_pentagons Wall 5 false, wall_hexagons Wall 6 false, wall_octagons Wall 8 false,
+           ceiling_ellipse Ceiling 0 false, ceiling_rectangle Ceiling 4 false, ceiling_diamond Ceiling 4 true, ceiling_hexagons Ceiling 6 false,
+           corner_ellipse Corner 0 false, corner_triangles Corner 3 false, corner_rectangle Corner 4 false, corner_diamond Corner 4 true, corner_pentagons Corner 5 false, corner_hexagons Corner 6 false, corner_octagons Corner 8 false);
+
+/// What the sliders offer is what the engine then leaves as it is.
+#[test]
+fn a_shade_can_be_stretched_as_far_as_the_sliders_go() {
+    for (mode, sides, pointed, power) in [(Mode::Wall, 0, false, Power::Battery), (Mode::Wall, 4, false, Power::UsbC), (Mode::Wall, 4, true, Power::Battery), (Mode::Corner, 6, false, Power::Battery), (Mode::Ceiling, 3, false, Power::UsbC)] {
+        let s = Spec { mode, sides, pointed, power, half: 75.0, ..Default::default() }.sanitized().0;
+        let (even, [wide, high]) = (s.size(), s.ranges());
+        assert!(wide[0] < even[0] && even[0] < wide[1] && high[0] < even[1] && even[1] < high[1], "{sides}: {wide:?} {high:?} round {even:?}");
+        for to in [[wide[0] + 1.0, even[1]], [wide[1], even[1]], [even[0], high[0] + 1.0], [even[0], high[1]]] {
+            let (x, y) = (to[0] / even[0], to[1] / even[1]);
+            let (got, notes) = Spec { half: s.half * x, tall: y / x, ..s.clone() }.sanitized();
+            assert!(notes.is_empty() && (got.size()[0] - to[0]).abs() < 0.01 && (got.size()[1] - to[1]).abs() < 0.01, "{mode:?} {sides}: {to:?} became {:?} {notes:?}", got.size());
+        }
+    }
+}
+
+/// Tip to tip it would be 263 mm long, and too large for most printers.
+#[test]
+fn a_diamond_lies_along_the_edge_of_the_bed() {
+    let ink = Picture::from_bytes(1, 1, &[0]).unwrap();
+    for mode in [Mode::Wall, Mode::Ceiling] {
+        let s = Spec { mode, pointed: true, tall: 1.5, half: 62.0, magnets: true, one_piece: true, cell: 0.6, ..Default::default() }.sanitized().0;
+        for p in base::build(&s, &ink).iter().chain(&build_shade(&s, &ink).0).filter(|p| p.group != shadowgrove_core::Group::Loose) {
+            let [w, d, _] = p.size();
+            assert!(w < 225.0 && d < 155.0, "{mode:?} {}: {w:.0} x {d:.0}", p.name);
+        }
+    }
+}
+
+/// A picture that goes through the whole cover ends where the cover does. In the corner both are
+/// slanted: left to rounding, shreds of the cover stay behind it.
+#[test]
+fn a_picture_through_the_whole_cover_leaves_no_shreds_behind() {
+    let pic = make(&Pattern { kind: Kind::Mandala, seed: 1, detail: 0.4 });
+    for (mode, sides) in [(Mode::Wall, 8), (Mode::Wall, 0), (Mode::Corner, 0), (Mode::Corner, 4), (Mode::Corner, 8)] {
+        let led = Spec { pointed: mode == Mode::Corner && sides == 4, led_kind: LedKind::Star, clear_tube: true, tube_outer: 28.0, tube_inner: 24.0, ..Default::default() };
+        let s = Spec { mode, sides, tall: 1.128, half: 97.934, cover_picture: CoverPicture::Inlay, cover_depth: 3.2, cap_picture: true, placement: Placement { width: 390.0, ..Default::default() }, ..led }.sanitized().0;
+        let mut backs = [0.0; 2];
+        for p in base::build(&s, &pic).iter().filter(|p| p.file.starts_with("cover") || p.file.starts_with("cap")) {
+            assert!(p.mesh.is_closed(), "{mode:?} {sides}: {}", p.name);
+            // How far a point lies in front of the back; what faces the front there is a shred.
+            let mut wrong = 0.0;
+            let slant = if p.file.ends_with("left") { -1.0 } else if p.file.ends_with("right") { 1.0 } else { 0.0 };
+            let back = if p.file.starts_with("cap") { p.mesh.bbox().1[2] - 1.6 } else { s.base_height() - s.cover() };
+            for t in &p.mesh.triangles {
+                let [a, b, c] = t.map(|i| p.mesh.positions[i as usize]);
+                if [a, b, c].iter().all(|v| (v[2] - slant * v[0] - back).abs() < 1e-3) {
+                    let area = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2.0;
+                    if area > 0.0 { wrong += area } else { backs[usize::from(p.file.starts_with("cap"))] -= area }
+                }
+            }
+            assert!(wrong < 0.01, "{mode:?} {sides}: {wrong:.1} mm2 of {} are shreds", p.name);
+        }
+        assert!(backs.iter().all(|b| *b > 100.0), "{mode:?} {sides}: looked in the wrong place, {backs:?}");
     }
 }

@@ -1,10 +1,12 @@
 <script lang="ts">
   import { slide } from 'svelte/transition';
   import { t } from '../lib/i18n.svelte';
+  import { even, leastOf, tabRoom } from '../lib/live';
   import { calm } from '../lib/scene';
   import { studio } from '../lib/state.svelte';
   import Choice from './Choice.svelte';
   import Icon from './Icon.svelte';
+  import Lock from './Lock.svelte';
   import Slider from './Slider.svelte';
   import Socket from './Socket.svelte';
   import Toggle from './Toggle.svelte';
@@ -17,28 +19,50 @@
   const open = { duration: calm() ? 0 : 220 };
   /** Head diameters usual for each hole. */
   const HEADS: Record<number, number> = { 6: 10, 12: 14, 16: 18, 19: 22, 22: 25 };
-  const least = $derived(studio.base?.least_half ?? 48);
-  /** The widest glue tab: a whole side, or a quarter of a round lamp (spec.rs, tab_room). */
-  const room = $derived.by(() => {
-    const half = Math.max(s.half, least);
-    if (s.mode === 'corner') return Math.floor(2 * half * Math.sqrt(1.5));
-    return Math.floor(half * (s.sides ? 2 * Math.tan(Math.PI / s.sides) : Math.SQRT2));
-  });
+  const half = $derived(Math.max(s.half, leastOf(studio.base, s)));
+  const room = $derived(tabRoom(s, half));
+  /** Width and height from the front, in mm; `one` is what 1 mm of `half` gives the regular shape. */
+  const one = $derived(even(s));
+  const size = $derived([half * one[0], half * s.tall * one[1]]);
+  /** Width and height each on their own. A shape that is stretched already must have been. */
+  let free = $state(false);
+  const locked = $derived(s.tall === 1 && !free);
+  const LARGEST = 120;
+  /** Least and most for the width (0) and the height (1). */
+  const range = (k: 0 | 1) => {
+    if (locked) return { min: Math.ceil(leastOf(studio.base, s) * one[k]), max: Math.floor(LARGEST * one[k]) };
+    // Up to twice as long as the other way, as in the engine (spec.rs, MOST and STRETCH). What fits in it only the engine knows.
+    const other = k ? half : half * s.tall;
+    const least = Math.max(Math.min(studio.base?.ranges[k][0] ?? Infinity, size[k]), (other / 2) * one[k]);
+    return { min: Math.ceil(least), max: Math.floor(Math.max(Math.min(other * 2, 140) * one[k], size[k])) };
+  };
+  function resize(k: 0 | 1, mm: number) {
+    const to = mm / one[k];
+    if (locked) s.half = to;
+    else if (k) [s.half, s.tall] = [half, to / half];
+    else [s.half, s.tall] = [to, (half * s.tall) / to];
+  }
+  function lock() {
+    free = locked;
+    if (!free && s.tall !== 1) set(() => ([s.half, s.tall] = [half, 1]));
+  }
   /** The narrowest a clear tube may be inside (spec.rs, bore). */
   const STAR_BORE = 23;
   const bore = $derived(s.led_kind === 'star' ? STAR_BORE : s.led_d + 5);
   const SHAPES = $derived([
     { n: 4, label: t('Square') },
+    { n: 4, pointed: true, label: t('Diamond') },
     { n: 0, label: t('Round') },
     { n: 3, label: t('3 sides') },
     { n: 5, label: t('5 sides') },
     { n: 6, label: t('6 sides') },
     { n: 8, label: t('8 sides') },
   ]);
-  const outline = (n: number) => {
+  const is = (n: number, pointed: boolean) => s.sides === n && s.pointed === pointed;
+  const outline = (n: number, pointed: boolean) => {
     const k = n || 60;
     return Array.from({ length: k }, (_, i) => {
-      const a = Math.PI / 2 - Math.PI / k + (i * 2 * Math.PI) / k;
+      const a = Math.PI / 2 - (pointed ? 0 : Math.PI / k) + (i * 2 * Math.PI) / k;
       return `${(16 + 11 * Math.cos(a)).toFixed(2)},${((n === 3 ? 14 : 16) + 11 * Math.sin(a)).toFixed(2)}`;
     }).join(' ');
   };
@@ -64,7 +88,7 @@
 {/if}
 
 {#if s.mode === 'corner'}
-  <p class="note" transition:slide={open}>{t('A diamond folded into the corner. The light looks back into it, and four shades throw the picture over both walls.')}</p>
+  <p class="note" transition:slide={open}>{t('The lamp is folded into the corner. The light looks back into it, and the shade throws the picture over both walls.')}</p>
   <Slider label={t('You look from')} unit=" m" step={0.1} min={0.5} max={6} show={(v) => v / 1000} read={(v) => v * 1000} bind:value={s.viewer} onchange={change} hint={t('The picture is bent to look right from here, straight in front of the corner. Front shows that view.')} />
 {:else if ceiling}
   <div class="group" transition:slide={open}>
@@ -73,19 +97,20 @@
   </div>
 {/if}
 
-{#if s.mode !== 'corner'}
 <fieldset>
   <legend>{t('Shape')}</legend>
   <div class="shapes">
-    {#each SHAPES as o (o.n)}
-      <label class={{ on: s.sides === o.n }}>
-        <input class="sr" type="radio" name="shape" checked={s.sides === o.n} onchange={() => set(() => (s.sides = o.n))} />
-        <svg viewBox="0 0 32 32" aria-hidden="true"><polygon points={outline(o.n)} /><circle cx="16" cy="16" r="1.8" /></svg>
+    {#each SHAPES as { pointed = false, ...o } (o.label)}
+      <label class={{ on: is(o.n, pointed) }}>
+        <input class="sr" type="radio" name="shape" checked={is(o.n, pointed)} onchange={() => set(() => ([s.sides, s.pointed] = [o.n, pointed]))} />
+        <svg viewBox="0 0 32 32" aria-hidden="true"><polygon points={outline(o.n, pointed)} /><circle cx="16" cy="16" r="1.8" /></svg>
         {o.label}
       </label>
     {/each}
   </div>
 </fieldset>
+{#if s.mode === 'corner' && s.sides === 0}
+  <p class="note" transition:slide={open}>{t('A round shade comes in two halves.')} {t('Print them with adaptive layer height.')} {t('Supports help with complex pictures.')}</p>
 {/if}
 
 {#if s.sides !== 0 && s.mode === 'wall'}
@@ -96,7 +121,7 @@
     onpick={(v) => set(() => (s.one_piece = v))}
   />
 {/if}
-{#if s.mode === 'corner' || (s.mode === 'wall' && s.sides !== 0 && !s.one_piece && s.hidden === 0)}
+{#if s.sides !== 0 && (s.mode === 'corner' || (s.mode === 'wall' && !s.one_piece && s.hidden === 0))}
   <Toggle
     label={t('Number the sides')}
     hint={t('A small number on the inside of each side, low down where the base hides it. So you know which goes where.')}
@@ -121,7 +146,16 @@
 
 <section>
   <h3>{t('Size')}</h3>
-  <Slider label={t('Width of the shade')} unit=" mm" min={Math.ceil(least) * 2} max={240} step={2} show={(v) => v * 2} read={(v) => v / 2} bind:value={() => Math.max(s.half, least), (v) => (s.half = v)} onchange={change} />
+  <div class="pair">
+    <Slider label={t('Width of the shade')} unit=" mm" {...range(0)} bind:value={() => size[0], (v) => resize(0, v)} onchange={change} />
+    <Lock
+      label={t('Width and height go together')}
+      on={locked}
+      title={locked ? t('The shape stays regular. Click to set width and height one by one.') : t('Width and height are set one by one. Click for the regular shape.')}
+      onclick={lock}
+    />
+    <Slider label={ceiling ? t('Depth of the shade') : t('Height of the shade')} unit=" mm" {...range(1)} bind:value={() => size[1], (v) => resize(1, v)} onchange={change} />
+  </div>
   <Slider
     label={ceiling ? t('Height of the light') : s.mode === 'corner' ? t('Light to corner') : t('Light to wall')}
     unit=" mm"
@@ -335,9 +369,13 @@
   legend {
     padding: 0 0 6px;
   }
+  .pair {
+    display: grid;
+    gap: 2px;
+  }
   .shapes {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 6px;
   }
   label:has(polygon) {

@@ -32,11 +32,12 @@ async function spoken(share: number) {
   };
   ask('draw_pattern', JSON.stringify({ kind: 'mandala', seed: 1, detail: 0 }));
   const base = ask('build', '{}', 1).head.spec, lines = new Set<string>(), docs = new Set<string>();
-  const ways: Record<string, unknown[]> = { mode: ['wall', 'corner', 'ceiling'], power: ['battery', 'usb_c'], led_kind: ['hat', 'star'], cells: ['aaa', 'aa'], cap_picture: [false, true], cover_depth: [0.6, 3.2], side_numbers: [false, true], clear_tube: [false, true], switch_kind: ['button', 'slot'], usb_mount: ['board', 'plate'], magnets: [false, true], cover_picture: ['none', 'inlay', 'glued'], one_piece: [false, true], sides: [4, 0], tube_length: [10, 300], half: [70, 20] };
+  const ways: Record<string, unknown[]> = { mode: ['wall', 'corner', 'ceiling'], power: ['battery', 'usb_c'], led_kind: ['hat', 'star'], cells: ['aaa', 'aa'], cap_picture: [false, true], cover_depth: [0.6, 3.2], side_numbers: [false, true], clear_tube: [false, true], switch_kind: ['button', 'slot'], usb_mount: ['board', 'plate'], magnets: [false, true], cover_picture: ['none', 'inlay', 'glued'], one_piece: [false, true], sides: [4, 0], pointed: [false, true], tall: [1, 1.6], tube_length: [10, 300], half: [70, 20] };
   // Each value of an option with each of any other.
   const all = Object.entries(ways).flatMap(([a, va], i) => Object.entries(ways).slice(i + 1).flatMap(([b, vb]) => va.flatMap((p) => vb.map((q) => ({ [a]: p, [b]: q })))));
   // And what hangs on three.
   for (const mode of ways.mode) for (const power of ways.power) for (const led_kind of ways.led_kind) for (const clear_tube of ways.clear_tube) all.push({ mode, power, led_kind, clear_tube });
+  for (const mode of ways.mode) for (const pointed of ways.pointed) for (const tall of ways.tall) all.push({ mode, pointed, tall, half: 20 });
   for (const cells of ways.cells) all.push({ led_kind: 'star', power: 'battery', cells });
   for (const mode of ways.mode) all.push({ mode, cover_picture: 'inlay', cap_picture: true });
   for (const over of all.filter((_, i) => i % SHARES === share)) {

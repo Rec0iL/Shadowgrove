@@ -29,3 +29,11 @@ test('what is no lamp is turned away', () => {
     assert.throws(() => read({ others: [{ source: s }] }));
   }
 });
+
+test('a corner lamp from before there were other shapes stays a diamond', () => {
+  const shape = (spec: object) => { const s = read({ spec }).spec; return [s.sides, s.pointed, s.tall]; };
+  assert.deepEqual(shape({ mode: 'corner', sides: 6 }), [4, true, 1]);
+  assert.deepEqual(shape({ mode: 'corner', sides: 6, pointed: false, tall: 1.5 }), [6, false, 1.5]);
+  assert.deepEqual(shape({ mode: 'wall', sides: 6 }), [6, false, 1]);
+  assert.deepEqual(shape({ sides: 0, tall: 1e9 }), [0, false, 2]);
+});

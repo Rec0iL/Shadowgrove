@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { nearest } from './depth';
-import { COVER, RAYS_GLSL, SHADE, aim, ledPoint, lid, optics, outlines, pierced, seen, shell, sizes } from './live';
+import { COVER, RAYS_GLSL, SHADE, aim, leastOf, ledPoint, lid, optics, outlines, pierced, seen, shell, sizes } from './live';
 import type { Built, Ink, Kit, Part, Spec, Vec3 } from './types';
 
 export type View = 'room' | 'front' | 'parts';
@@ -358,7 +358,7 @@ export class Room {
   private spec?: Spec;
   /** Outlines on the wall: what the base covers, and how far light reaches. */
   bounds?: ReturnType<typeof outlines>;
-  private least = 0;
+  private least?: Pick<Built, 'least_half' | 'spec'>;
   private aimed?: [Spec, Ink];
   /** Shade straight from the picture, until the exact one is ready. */
   private sketch: THREE.Mesh;
@@ -456,20 +456,21 @@ export class Room {
 
   private measure() {
     const [spec, ink] = this.aimed!;
-    const z = sizes(spec, this.least);
+    const z = sizes(spec, leastOf(this.least, spec));
     aim(spec, z, ink);
     // What the room and the pointer go by, with the sizes the lamp will really get.
     this.spec = { ...spec, half: z.half, led_height: z.led, disc_height: z.disc };
     this.bounds = outlines(this.spec, z);
-    const key = [spec.mode, spec.sides, spec.thickness, z.half, z.led, z.strip, z.top].join();
-    this.wanted = [spec.mode, z.half, z.led, z.strip, z.disc].join();
+    const shape = [spec.mode, spec.sides, z.turn, z.tall, z.half];
+    const key = [...shape, spec.thickness, z.led, z.strip, z.top].join();
+    this.wanted = [...shape, z.led, z.strip, z.disc].join();
     if (key !== this.sketched) {
       this.sketched = key;
       this.sketch.geometry.dispose();
       this.sketch.geometry = shell(spec, z);
       this.walls.rays.base = 0;
     }
-    const cover = [spec.cover_picture, spec.placement.layout, spec.magnets, spec.magnet_d, spec.clearance, z.base, spec.sides, spec.mode, z.half].join();
+    const cover = [...shape, spec.cover_picture, spec.placement.layout, spec.magnets, spec.magnet_d, spec.clearance, z.base].join();
     if (cover !== this.covered) {
       this.covered = cover;
       const l = lid(spec, z);
@@ -499,8 +500,9 @@ export class Room {
       return { mesh, part, order, bed: { p: new THREE.Vector3(), q: new THREE.Quaternion() } };
     });
     this.walls.block(kind, this.pieces[kind].map((p) => p.mesh.geometry), (i) => built.parts[i].group === 'loose');
-    if (this.least !== built.least_half) {
-      this.least = built.least_half;
+    const { least_half, spec } = built;
+    if (this.least?.least_half !== least_half || this.least.spec.tall !== spec.tall) {
+      this.least = { least_half, spec };
       if (this.aimed) this.measure();
     }
     this.bed = built.spec.bed;
@@ -509,8 +511,8 @@ export class Room {
       this.glass.geometry.dispose();
       this.glass.geometry = clearTube(built.kit.tube);
       this.walls.rays.base = 0;
-      const z = sizes(built.spec, built.least_half);
-      this.based = [built.spec.mode, z.half, z.led, z.strip, z.disc].join();
+      const z = sizes(spec, least_half);
+      this.based = [spec.mode, spec.sides, z.turn, z.tall, z.half, z.led, z.strip, z.disc].join();
     } else this.shows = 'exact';
     if (this.shows === 'exact') this.walls.rays.lamp = 0;
     this.strewn = false;

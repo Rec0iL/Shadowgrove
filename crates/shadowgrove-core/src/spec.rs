@@ -133,8 +133,12 @@ pub struct Spec {
     pub sides: u32,
     /// Flat sides printed as one standing piece instead of panels to glue. Round is always one.
     pub one_piece: bool,
-    /// From the lamp's axis to the inside of the shade.
+    /// Four sides stand on a corner: a diamond.
+    pub pointed: bool,
+    /// From the lamp's axis to the inside of the shade, to its sides if they are all alike.
     pub half: f64,
+    /// How much the shade is stretched up and down (1: not at all); its width stays as it is.
+    pub tall: f64,
     /// Height of the light over the surface the base sits on.
     pub led_height: f64,
     /// From a corner to the eye of whoever looks straight into it: from there its picture is right.
@@ -218,7 +222,9 @@ impl Default for Spec {
             mode: Mode::Wall,
             sides: 4,
             one_piece: false,
+            pointed: false,
             half: 50.0,
+            tall: 1.0,
             led_height: 100.0,
             viewer: 2000.0,
             reach: 0.9,
@@ -274,6 +280,10 @@ impl Default for Spec {
 
 pub const FLOOR: f64 = 2.4;
 pub const COVER: f64 = 3.2;
+/// The largest shade, as `half` the longer way.
+pub const MOST: f64 = 140.0;
+/// How many times as tall as wide a shade may get, or as wide as tall, against a regular one.
+pub const STRETCH: f64 = 2.0;
 /// Gap between the base and a shade that lifts off.
 pub const SLIDE: f64 = 0.3;
 /// From the light to the upper edge of a blacked-out shade; the lamp's cap ends below it, unless a clear
@@ -295,8 +305,10 @@ impl Spec {
             self.sides = self.sides.clamp(3, 8);
         }
         if self.cornered() {
-            (self.sides, self.one_piece, self.hidden) = (4, false, 0.0);
+            (self.one_piece, self.hidden) = (false, 0.0);
         }
+        self.pointed &= self.sides == 4;
+        fix(&mut self.tall, 1.0 / STRETCH, STRETCH, 1.0);
         fix(&mut self.thickness, 0.8, 5.0, 2.0);
         fix(&mut self.min_width, 0.2, 5.0, 0.8);
         fix(&mut self.bridge_width, 0.4, 6.0, 1.0);
@@ -325,9 +337,16 @@ impl Spec {
         fix(&mut self.reach, 0.4, 0.95, 0.9);
         let least = crate::base::least_half(&self).ceil();
         if !(self.half >= least) {
-            notes.push(format!("The shade was widened to {} mm so the electronics fit in the base.", least * 2.0));
+            let [w, h] = Spec { half: least, ..self.clone() }.size().map(f64::round);
+            notes.push(if w == h {
+                format!("The shade was widened to {w} mm so the electronics fit in the base.")
+            } else {
+                format!("The shade was enlarged to {w} x {h} mm so the electronics fit in the base.")
+            });
         }
-        fix(&mut self.half, least, 140.0, least);
+        // Stretched it gets no longer than an even one.
+        let most = (MOST / self.tall.max(1.0)).max(least);
+        fix(&mut self.half, least, most, least);
         fix(&mut self.tab_height, 2.0, 20.0, 5.0);
         let room = self.tab_room();
         fix(&mut self.tab_width, 4.0, room, 24.0);
@@ -408,9 +427,9 @@ impl Spec {
         [x * k, y * k]
     }
 
-    /// In a corner the four sides stand on their tips.
+    /// How far the sides are turned from lying flat at the bottom.
     pub fn turned(&self) -> f64 {
-        if self.cornered() { std::f64::consts::FRAC_PI_4 } else { 0.0 }
+        if self.pointed { std::f64::consts::FRAC_PI_4 } else { 0.0 }
     }
 
     pub fn round(&self) -> bool {
@@ -419,7 +438,7 @@ impl Spec {
 
     /// Whether the shade stands as one piece (a folded shade has no flat panels).
     pub fn standing(&self) -> bool {
-        self.round() || self.one_piece || self.hidden > 0.0
+        !self.cornered() && (self.round() || self.one_piece || self.hidden > 0.0)
     }
 
     /// A ceiling lamp's sides are closed anyway.
@@ -519,16 +538,6 @@ impl Spec {
     /// Height of the magnet frame lying on the base.
     pub fn frame_height(&self) -> f64 {
         (self.magnet_h + 1.2) * self.wide()
-    }
-
-    /// How much longer a side is along its lower edge than seen from above: a corner's go up the walls.
-    pub fn slant(&self) -> f64 {
-        if self.cornered() { 1.5f64.sqrt() } else { 1.0 }
-    }
-
-    /// The widest glue tab: a whole side, or a quarter of a round lamp.
-    pub fn tab_room(&self) -> f64 {
-        self.half * self.slant() * if self.round() { std::f64::consts::SQRT_2 } else { 2.0 * self.half_angle().tan() }
     }
 
     /// Up to here the shade is a closed band; it hides the frame and its tabs from the light.

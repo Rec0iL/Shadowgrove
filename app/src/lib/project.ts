@@ -68,6 +68,9 @@ export function readProject(text: string): Project {
   const spec = merge(DEFAULTS, p.spec);
   spec.placement = tame(spec.placement);
   spec.sides = within(Math.round(spec.sides), 0, 8);
+  spec.tall = within(spec.tall, 0.5, 2);
+  // Before there were other shapes, every corner lamp was a diamond, whatever it said here.
+  if (spec.mode === 'corner' && p.spec.pointed === undefined) [spec.sides, spec.pointed] = [4, true];
   const others = more.map((l) => ({ source: l.source, placement: tame(merge(DEFAULTS.placement, l.placement)) }));
   const below = Number.isInteger(p.below) ? within(p.below, 0, others.length) : 0;
   return { app: 'shadowgrove', version: 1, spec, source: p.source, others, below };

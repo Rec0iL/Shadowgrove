@@ -3,7 +3,7 @@
 //! `way` is -1 for the left wall and 1 for the right one. Whatever carries the shade is built over
 //! one flat wall and folded; round things are built where they are, or lying on their wall.
 
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, SQRT_2, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, SQRT_2};
 
 use manifold_rust::linalg::{Mat3x4, Vec2, Vec3};
 use manifold_rust::manifold::Manifold as Solid;
@@ -26,15 +26,20 @@ pub fn bay_in(s: &Spec) -> f64 {
 }
 
 impl Spec {
-    /// The base's lower and upper tip are cut flat for what sits in them: how far out that is.
+    /// The base's lower and upper end are flat for what sits in them: how far out that is.
     pub(crate) fn tips(&self) -> [f64; 2] {
+        let battery = self.power == Power::Battery;
+        if !self.diamond() {
+            let [low, high] = if battery { [self.button_side(), 0.0] } else { [self.usb_wide(), self.button_side()] };
+            return [self.reaches(self.base_half(), low, -1.0), self.reaches(self.base_half(), high, 1.0)];
+        }
         let out = self.base_half() * SQRT_2;
         let button = out - self.button_side();
-        if self.power == Power::Battery { [button, out] } else { [out - self.usb_side(), button] }
+        if battery { [button, out] } else { [out - self.usb_wide(), button] }
     }
 
     /// Half the width a USB-C socket needs in its tip. It lies across the fold.
-    fn usb_side(&self) -> f64 {
+    fn usb_wide(&self) -> f64 {
         self.usb_half() + 1.0
     }
 
@@ -45,11 +50,28 @@ impl Spec {
 }
 
 pub fn least_half(s: &Spec) -> f64 {
-    let button = s.button_side() + FLOOR + s.switch_deep() + STEM + 2.6;
+    let button = FLOOR + s.switch_deep() + STEM + 2.6;
+    if !s.diamond() {
+        let battery = s.power == Power::Battery;
+        let [x, y] = hook(s);
+        // The way in for a screw's head, and where it is held.
+        let (out, head) = ((x + 4.3) / SQRT_2, [[y - 12.3, FLOOR], [y + 4.3, FLOOR]]);
+        let mut need = head.iter().map(|&[y, more]| s.need(&[[out, y], [-out, y]], more)).fold(0.0, f64::max);
+        let side = s.button_side();
+        let at = if battery { -button } else { button };
+        need = need.max(s.need(&[[side, at], [-side, at]], 0.0));
+        if battery {
+            let (x, y) = ((bay_in(s) + s.bay()[1] + BAY_WALL) / SQRT_2, s.bay()[0] / 2.0 + BAY_WALL);
+            return need.max(s.need(&[[x, y], [x, -y], [-x, y], [-x, -y]], 0.0)).max(s.need(&[[MITRE, PEGS[1] + 3.0]], FLOOR));
+        }
+        let (x, y) = (s.usb_wide(), s.usb_deep() + 1.0 + PEGS[1] + 3.0);
+        return need.max(s.need(&[[x, -y], [-x, -y]], 0.0));
+    }
+    let button = s.button_side() + button;
     let power = if s.power == Power::Battery {
         (bay_in(s) + s.bay()[1] + BAY_WALL) / SQRT_2 + s.bay()[0] / 2.0 + BAY_WALL
     } else {
-        s.usb_side() + s.usb_deep() + 1.0 + PEGS[1] + 3.0
+        s.usb_wide() + s.usb_deep() + 1.0 + PEGS[1] + 3.0
     };
     button.max(power) / SQRT_2 + 1.5
 }
@@ -76,13 +98,20 @@ pub fn on_bed(way: f64, over: bool) -> [[f64; 4]; 3] {
     [[c, 0.0, way * c, 0.0], [0.0, k, 0.0, 0.0], [-way * c * k, 0.0, c * k, 0.0]]
 }
 
-/// The diamond with its sides at `half` from the axis and its lower and upper tip cut off.
-fn diamond(half: f64, tips: [f64; 2], z0: f64, z1: f64) -> Solid {
-    tapered(half, half, tips, z0, z1)
+/// The outline with its sides at `half` from the axis and its lower and upper end cut off.
+fn profile(s: &Spec, half: f64, tips: [f64; 2], z0: f64, z1: f64) -> Solid {
+    tapered(s, half, half, tips, z0, z1)
 }
 
 /// The same with its sides at `to` on top.
-fn tapered(half: f64, to: f64, tips: [f64; 2], z0: f64, z1: f64) -> Solid {
+fn tapered(s: &Spec, half: f64, to: f64, tips: [f64; 2], z0: f64, z1: f64) -> Solid {
+    if !s.diamond() {
+        let solid = s.leaning(half, to, z0, z1);
+        if tips == WHOLE {
+            return solid;
+        }
+        return solid.intersection(&cuboid([-900.0, -tips[0], z0 - 1.0], [900.0, tips[1], z1 + 1.0]));
+    }
     let r = half * SQRT_2;
     let [low, high] = tips.map(|t| t.min(r - 1e-3));
     let l = [[low - r, -low], [r - low, -low], [r, 0.0], [r - high, high], [high - r, high], [-r, 0.0]];
@@ -126,8 +155,8 @@ fn bay(s: &Spec, way: f64, more: f64, z0: f64, z1: f64) -> Solid {
 
 pub fn tray(s: &Spec, way: f64) -> Solid {
     let (b, top, tips) = (s.base_half(), s.base_height() - s.cover(), s.tips());
-    let outside = fold(&diamond(b, tips, 0.0, top), way);
-    let inside = fold(&diamond(b - FLOOR, tips.map(|t| t - FLOOR), s.floor(), top + 1.0), way);
+    let outside = fold(&profile(s, b, tips, 0.0, top), way);
+    let inside = fold(&profile(s, b - FLOOR, tips.map(|t| t - FLOOR), s.floor(), top + 1.0), way);
     let mitre = cuboid([-MITRE, -900.0, -1.0], [MITRE, 900.0, 900.0]);
     let mut add = vec![&outside - &(&inside - &mitre), rod([0.0; 2], 0.0, SEAT, STEM + 2.1, STEM + 2.1).intersection(&outside)];
     let mut cut = vec![rod([0.0; 2], FOOT, 200.0, STEM + s.clearance, STEM + s.clearance)];
@@ -176,46 +205,56 @@ pub fn tray(s: &Spec, way: f64) -> Solid {
     }
     let shell = add.remove(0) - all(open).intersection(&inside);
     add.push(shell);
-    all(add) - all(cut)
+    sound(all(add) - all(cut))
+}
+
+/// Without slivers as thin as a rounding error, which may be left where cuts meet in the fold.
+fn sound(s: Solid) -> Solid {
+    let mut pieces = s.decompose();
+    if pieces.len() < 2 {
+        return s;
+    }
+    pieces.retain(|p| p.volume() > 1e-6);
+    all(pieces)
 }
 
 pub fn cover(s: &Spec, way: f64) -> Solid {
     let (b, top) = (s.base_half(), s.base_height());
     let low = top - s.cover();
     let play = FLOOR + s.clearance;
-    let ring = |more: f64, z0: f64, z1: f64| diamond(b - play - more, s.tips().map(|t| t - play - more), z0, z1);
+    let ring = |more: f64, z0: f64, z1: f64| profile(s, b - play - more, s.tips().map(|t| t - play - more), z0, z1);
     let lip = fold(&(ring(0.0, low - 3.0, low + 0.1) - ring(1.6, low - 4.0, low + 1.0)), way);
     // Room for the wall along the fold and for what sits in the tips and on the wall.
     let mut free = vec![cuboid([-MITRE - s.clearance, -900.0, -1.0], [MITRE + s.clearance, 900.0, 900.0])];
     free.push(button_room(s, s.switch_room(), 1.5, 14.0));
     match s.power {
         Power::Battery => free.push(bay(s, -1.0, BAY_WALL + 0.3, 0.0, s.bay_top())),
-        Power::UsbC => free.push(usb_room(s, s.usb_side() + 0.5)),
+        Power::UsbC => free.push(usb_room(s, s.usb_wide() + 0.5)),
     }
     let mut cut = vec![rod([0.0; 2], 0.0, 300.0, STEM + s.clearance, STEM + s.clearance)];
     if s.magnets {
         cut.extend(at_magnets(s, way, -s.magnet_h - 0.2, 1.0, (s.magnet_d + s.clearance) / 2.0));
     }
     // The lip stays under the plate: what is cut from it must not reach into that.
-    let plate = fold(&diamond(b, WHOLE, low, top), way);
-    all(vec![plate, lip - all(free)]) - all(cut)
+    let plate = fold(&profile(s, b, WHOLE, low, top), way);
+    sound(all(vec![plate, lip - all(free)]) - all(cut))
 }
 
 /// Half of the magnet frame, glued into the shade.
 pub fn frame(s: &Spec, way: f64) -> Solid {
     let (z0, z1) = (s.base_height(), s.base_height() + s.frame_height());
     let outer = s.half - 0.1;
-    let ring = |thick: f64, top: f64| diamond(outer, WHOLE, z0, top) - diamond(outer - thick, WHOLE, z0 - 1.0, top + 1.0);
+    let ring = |thick: f64, top: f64| profile(s, outer, WHOLE, z0, top) - profile(s, outer - thick, WHOLE, z0 - 1.0, top + 1.0);
     let mut add = vec![fold(&ring(FRAME, z1), way)];
     let r = (s.magnet_d + s.clearance) / 2.0;
-    let slab = fold(&diamond(outer, WHOLE, z0, z1), way);
+    let slab = fold(&profile(s, outer, WHOLE, z0, z1), way);
     add.extend(at_magnets(s, way, -1.0, s.frame_height(), r + BOSS).iter().map(|b| b.intersection(&slab)));
     if s.frame_tabs {
-        let (w, top) = (s.tab_width / s.slant() / 2.0, z1 + s.tab_height);
-        let tabs = (0..4).map(|k| towards(cuboid([0.0, -w, z0], [2.0 * s.half, w, top]), -FRAC_PI_4 + f64::from(k) / 4.0 * TAU));
-        add.push(fold(&tab_wall(s, z0, z1, |from, to, z0, z1| tapered(from, to, WHOLE, z0, z1)).intersection(&all(tabs.collect())), way));
+        let out = 2.0 * s.half * s.tall.max(1.0);
+        let tabs = s.tabs().into_iter().map(|[a, mid, w]| towards(cuboid([0.0, mid - w, z0], [out, mid + w, z1 + s.tab_height]), a));
+        add.push(fold(&tab_wall(s, z0, z1, |from, to, z0, z1| tapered(s, from, to, WHOLE, z0, z1)).intersection(&all(tabs.collect())), way));
     }
-    all(add) - all(at_magnets(s, way, -1.0, s.magnet_h + 0.2, r))
+    sound(all(add) - all(at_magnets(s, way, -1.0, s.magnet_h + 0.2, r)))
 }
 
 /// The cover's own thickness must hold a magnet: `COVER` is measured straight up from the wall.

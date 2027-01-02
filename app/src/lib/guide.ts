@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { outlines, sizes } from './live';
+import { leastOf, outlines, sizes } from './live';
 import { CLEAR, FOV, LIGHT as GLOW, PRINT, Walls, calm, clearTube, ease, halo, sharpDepth } from './scene';
 import tiles from './tiles.webp?inline';
 import type { Built, Kit, Part, Spec, Vec3 } from './types';
@@ -44,8 +44,11 @@ function script(id: string, k: Kit, s: Spec, angle: number): Scene {
   const tall = Math.max(k.base_height + 40, s.led_height + 30);
   const up = coverUp(k);
   const OUT = 42;
+  const back: [number, number] = [-2.5 * Math.cos(k.usb_angle), -2.5 * Math.sin(k.usb_angle)];
   const corner = s.mode === 'corner';
-  const aside = -2 * k.base_half - 26;
+  const { outline } = sizes(s, 0);
+  const width = 2 * Math.max(...outline.map(([x]) => x));
+  const aside = -width - 26;
   const view: Vec3 = [0.55, -1, 0.75];
   // Halves of a corner lamp's cover go on last; elsewhere the cover is on the stem before the light.
   const stem = corner ? ['stem', ...LIGHT] : STEM;
@@ -60,7 +63,7 @@ function script(id: string, k: Kit, s: Spec, angle: number): Scene {
     case 'power':
       return s.power === 'battery'
         ? { on: BASE, from: corner ? [-1, -0.7, -0.6] : [0.5, -0.9, -1], seconds: 3.5, moves: [[['battery'], corner ? [0.05, -46, 0, -46] : [0.05, 0, 0, -65], [0.9, 0, 0, 0]]] }
-        : { on: BASE, from: [0.5, -0.6, 1.1], seconds: 4, moves: [[['usb'], ...(s.usb_mount === 'plate' ? [[0.05, 0, 0, 55], [0.9, 0, 0, 0]] : [[0.05, 0, 2.5, 55], [0.65, 0, 2.5, 0], [0.95, 0, 0, 0]]) as Key[]]] };
+        : { on: BASE, from: [0.5, -0.6, 1.1], seconds: 4, moves: [[['usb'], ...(s.usb_mount === 'plate' ? [[0.05, 0, 0, 55], [0.9, 0, 0, 0]] : [[0.05, ...back, 55], [0.65, ...back, 0], [0.95, 0, 0, 0]]) as Key[]]] };
     case 'seat':
       return { on: ['seat', 'led', 'legs'], from: view, seconds: 3, moves: [[['led', 'legs'], [0.05, 0, 0, 30], [0.9, 0, 0, 0]]] };
     case 'led':
@@ -117,14 +120,17 @@ function script(id: string, k: Kit, s: Spec, angle: number): Scene {
         ] };
     case 'picture':
       return { on: LAMP, from: [0.25, -0.8, 1.2], seconds: 3.5, moves: [[['picture'], [0.05, 0, 0, 45], [0.9, 0, 0, 0]]] };
-    case 'sides':
-      return { on: ['shade'], from: [0.5, -1, 0.9], seconds: 1.6 + s.sides * 0.9,
-        moves: Array.from({ length: s.sides }, (_, i) => {
-          const a = (corner ? -Math.PI / 4 : -Math.PI / 2) + (i / s.sides) * 2 * Math.PI;
-          const far = s.half * 0.9;
-          const t = (v: number) => 0.05 + (0.9 * v) / s.sides;
-          return [[`side-${i + 1}`], [t(i), Math.cos(a) * far, Math.sin(a) * far, 0], [t(i + 1), 0, 0, 0]];
+    case 'sides': {
+      // A round one comes in two halves, left and right of the fold.
+      const n = s.sides || 2;
+      return { on: ['shade'], from: [0.5, -1, 0.9], seconds: 1.6 + n * 0.9,
+        moves: Array.from({ length: n }, (_, i) => {
+          const a = s.sides ? (s.pointed ? -Math.PI / 4 : -Math.PI / 2) + (i / n) * 2 * Math.PI : Math.PI * (1 - i);
+          const way = new THREE.Vector2(Math.cos(a), Math.sin(a) / s.tall).setLength(s.half * 0.9);
+          const t = (v: number) => 0.05 + (0.9 * v) / n;
+          return [[`side-${i + 1}`], [t(i), way.x, way.y, 0], [t(i + 1), 0, 0, 0]];
         }) };
+    }
     case 'frame':
       return { on: [...LAMP, 'frame', 'frame-magnets', 'shade'], from: view, seconds: 7,
         moves: [
@@ -148,7 +154,7 @@ function script(id: string, k: Kit, s: Spec, angle: number): Scene {
         : { on: [...LAMP, ...LID, 'ground', 'screws'],
             seconds: 9.5,
             // It comes from below, so that the screws are seen first. The heads go through the wide holes, then the lamp slides down onto them.
-            moves: [[[...LAMP, ...LID], [0.1, 0, -2.6 * s.half - k.hook[1], 110], [0.3, 0, SLIDE, 110], [0.48, 0, SLIDE, 0], [0.58, 0, 0, 0]]],
+            moves: [[[...LAMP, ...LID], [0.1, 0, -2.6 * s.half * Math.max(s.tall, 1) - k.hook[1], 110], [0.3, 0, SLIDE, 110], [0.48, 0, SLIDE, 0], [0.58, 0, 0, 0]]],
             // The room's light goes off, then the lamp goes on.
             dials: { night: [[0.62, 0], [0.74, 1]], glow: [[0.8, 0], [0.95, 1]] } };
   }
@@ -404,7 +410,7 @@ export class Bench {
     [...base.parts, ...shade.parts].filter((p) => p.group !== 'loose').forEach(add);
     this.buy();
     this.walls.block('shade', throws);
-    this.walls.place(this.spec, outlines(this.spec, sizes(this.spec, base.least_half)), extent);
+    this.walls.place(this.spec, outlines(this.spec, sizes(this.spec, leastOf(base, this.spec))), extent);
     this.walls.rays.lamp = 0;
   }
 
@@ -478,15 +484,20 @@ export class Bench {
         holder.rotation.z = Math.PI / 2;
         holder.position.x = -(lo[0] + hi[0]) / 2;
       } else holder.position.y = (lo[1] + hi[1]) / 2;
-      this.put('battery', corner ? onWall(-1, holder) : holder);
+      const turned = group(holder);
+      turned.rotation.z = k.bay_turn;
+      this.put('battery', corner ? onWall(-1, holder) : turned);
     }
     if (k.usb) {
       const [y, z] = [-k.usb[0], k.usb[1]];
       const [half, mid] = [s.usb_width / 2, z + s.usb_height / 2];
       const board = matt(0x2f6f4a);
-      this.put('usb', s.usb_mount === 'plate'
+      const socket = s.usb_mount === 'plate'
         ? group(box([-half, y, z], [half, y + s.usb_thickness, z + s.usb_height], black), box([-4.5, y - 0.5, mid - 1.6], [4.5, y + 8, mid + 1.6], steel), box([-4.5, y + 8, mid - 0.5], [4.5, y + 12.3, mid + 0.5], board))
-        : group(box([-half, y, z], [half, y + s.usb_length, z + 1.5], board), box([-4.5, y - 0.8, z + 1.5], [4.5, y + 6.5, z + 4.8], steel)));
+        : group(box([-half, y, z], [half, y + s.usb_length, z + 1.5], board), box([-4.5, y - 0.8, z + 1.5], [4.5, y + 6.5, z + 4.8], steel));
+      // Built as if it looked down.
+      socket.rotation.z = k.usb_angle + Math.PI / 2;
+      this.put('usb', socket);
     }
 
     const h = s.led_height;
@@ -573,7 +584,7 @@ export class Bench {
     const clay = new THREE.TextureLoader().load(tiles, () => (this.dirty = true));
     clay.colorSpace = THREE.SRGBColorSpace;
     clay.anisotropy = 8;
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6 * s.half, 6 * s.half), new THREE.MeshStandardMaterial({ map: clay, roughness: 0.9 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6 * s.half, 6 * s.half * Math.max(s.tall, 1)), new THREE.MeshStandardMaterial({ map: clay, roughness: 0.9 }));
     floor.position.z = -0.5;
     this.put('tiles', floor);
 
@@ -608,10 +619,10 @@ export class Bench {
     const source = (i: number) => {
       if (k.usb) {
         const [back, up] = s.usb_mount === 'plate' ? [11.5, s.usb_height / 2 + 1] : [s.usb_length - 1, 2];
-        return new THREE.Vector3(i ? -4 : 4, back - k.usb[0], k.usb[1] + up);
+        return new THREE.Vector3(i ? -4 : 4, back - k.usb[0], k.usb[1] + up).applyAxisAngle(new THREE.Vector3(0, 0, 1), k.usb_angle + Math.PI / 2);
       }
       const [x, y] = k.bay![0];
-      if (s.mode !== 'corner') return new THREE.Vector3(-x - (i ? 6 : 3), y - 2, k.bay![1][2] - 1.5);
+      if (s.mode !== 'corner') return new THREE.Vector3(-x - (i ? 6 : 3), y - 2, k.bay![1][2] - 1.5).applyAxisAngle(new THREE.Vector3(0, 0, 1), k.bay_turn);
       return new THREE.Vector3(2 - x, y + (i ? 3 : 6), k.bay![1][2] - 1.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4);
     };
     const lead = (i: number) => this.leadEnd(i).add(stem);
